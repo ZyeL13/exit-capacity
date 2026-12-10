@@ -116,11 +116,12 @@ hiding the shared base:
 
 - [x] `npm run typecheck` green in this repo (10 Dec 2026, evening WIB;
       re-run green after the differentiation pass below)
-- [x] `npm test` green in this repo: 92/92 (10 Dec 2026, after the
-      differentiation pass — was 142/142 before it; the 53 removed tests
-      all covered watch / monitor / alert / snapshot / interpretation
-      behavior, listed in "What was removed" above; 3 more tests added
-      by the round-2 audit fixes below, 89 → 92)
+- [x] `npm test` green in this repo: 106/106 (11 Dec 2026, after the
+      round-2 audit bounds fixes below — was 142/142 before the
+      differentiation pass; the 53 removed tests all covered watch /
+      monitor / alert / snapshot / interpretation behavior, listed in
+      "What was removed" above; 3 more tests added by the round-2 audit
+      fixes (89 → 92), 14 more by the bounds fixes (92 → 106))
 - [x] `npm run build` green in this repo (10 Dec 2026, evening WIB;
       re-run after the search-path fix below; re-run again after the
       differentiation pass — routes are now only `/`, `/api/inspect`,
@@ -202,3 +203,90 @@ material. What it found, verified independently before fixing:
 - Still open from round 1 (recorded, not blocking): F1 spoofable
   rate-limit IP, F8 no security headers, F6 pool page-size bound, F11
   base-URL override disclosure, L1 negative provider values.
+
+## Round-2 audit fixes, part 2 (bounds) (11 Dec 2026, ~01:00 WIB)
+
+Zyel: "Terapin batasan dulu" — apply the limits before the Vercel
+deploy. Each finding below was verified against the current tree before
+fixing. The watch/interpret/supabase findings (F2/F3/F5/F10, M2, R4)
+are not in scope here: that code is already deleted everywhere.
+
+- **F1 — spoofable rate-limit IP** (`lib/limits.ts:15`): `clientIp`
+  now trusts `x-vercel-forwarded-for` only when `VERCEL=1` is set
+  (Vercel sets it and overwrites the header itself). Anywhere else it
+  never reads a forwarding header — an attacker can no longer forge
+  `x-forwarded-for` to mint fresh buckets. Next.js route handlers
+  expose no direct socket address, so non-Vercel requests share one
+  fail-closed `direct` bucket (10 units/min across all clients — an
+  intentional tradeoff, documented here). Pinned by
+  `tests/limits.test.ts` (3 tests: Vercel header trusted + generic
+  header ignored, off-Vercel headers ignored, spoofed headers cannot
+  mint buckets). The 10 units/IP/min behavior is unchanged.
+- **F6 — pool page-size bound** (`lib/coingecko.ts`): pool reads and
+  search now send `per_page=20`; `fetchPoolOhlcv` processes at most
+  100 rows (14 are requested); `cg()` reads upstream bodies through a
+  stream capped at 1 MiB, with a content-length fast path — anything
+  larger is rejected, never parsed. (The `per_page` parameter is
+  best-effort — a provider that ignored it would just return its
+  default page; the hard bounds are the row cap and the body cap.)
+  Pinned by `tests/bounds.test.ts` (oversized body → 502 "too large",
+  250-row OHLCV payload → exactly 100 bars).
+- **F7 — unbounded body reads** (`lib/http.ts:14`): `readMint` now
+  reads the body through a stream capped at 4 KiB; an oversized body
+  is cancelled mid-read and answered 413. Normal bodies are unaffected
+  (still 400 for invalid JSON/mint). Charge-before-validation is
+  UNCHANGED: the route charges 1 unit before the body is read, so an
+  oversized body still costs 1 unit — that is pre-existing behavior,
+  kept deliberately so a flood of huge bodies cannot bypass the limiter
+  by failing validation first.
+- **F8 — security headers / Origin check** (`next.config.ts`,
+  `lib/http.ts`, `app/api/inspect/route.ts`): `headers()` now emits
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, and a
+  conservative CSP (`default-src 'self'`, inline scripts/styles allowed
+  because Next.js hydrates with them, no eval, no external hosts, no
+  framing). `checkOrigin` runs on the POST route before charging: a
+  present-but-foreign Origin is refused 403; a missing Origin (curl,
+  server-to-server) stays allowed. Pinned by `tests/bounds.test.ts`
+  (config header set asserted, foreign Origin → 403, matching Origin
+  → reaches validation).
+- **F11 — COINGECKO_BASE_URL override** (`lib/coingecko.ts:12`):
+  no test used the override, so it is removed — the Pro base
+  (`https://pro-api.coingecko.com/api/v3/onchain`) is hardcoded and the
+  key header is always `x-cg-pro-api-key`. `.env.example` and the README
+  updated to match. `tokenInfo.endpoint` disclosure is unchanged.
+  Pinned by `tests/bounds.test.ts` (an evil `COINGECKO_BASE_URL` env
+  value is ignored; the request still goes to the Pro base).
+- **L1 — negative provider values** (`lib/coingecko.ts:23`):
+  `numberOrNull` now returns null for negatives, so a negative price,
+  reserve, volume, or market cap is missing data, never a value.
+  `lib/token-info.ts` already rejected negatives (`numeric()` requires
+  `n >= 0`), so the two parsers now agree. As a second line of
+  defence, `buildRiskProfile` treats a negative `volumeToLiquidity`
+  as unknown (6-point penalty) instead of the safest branch
+  (`lib/risk-profile.ts`). Pinned by `tests/bounds.test.ts` (negative
+  search values → null) and `tests/risk-profile.test.ts` (negative
+  ratio → 6 points).
+- **S2 — /api/quotes cold-slot bypass** (`app/api/quotes/route.ts`):
+  the quotes route now acquires the cold slot like `inspect()` does, so
+  concurrent quote requests cannot pile into the shared Jupiter queue
+  and starve inspect quotes. A busy slot fails fast with 429; the UI
+  already leaves that size model-only instead of inventing a quote.
+  Pinned by `tests/bounds.test.ts` (held slot → 429, released → 200).
+- **S3 — pool address in the OHLCV path** (`lib/coingecko.ts`):
+  `fetchPoolOhlcv` validates the pool address with the same base58
+  rules as mint validation (`lib/input.ts`) before interpolating it
+  into the request path. An invalid address throws and the caller fails
+  soft, since OHLCV is optional evidence. Pinned by
+  `tests/bounds.test.ts` (invalid address never reaches the network).
+- **S4 — search name caps** (`lib/coingecko.ts`): search candidate
+  `name` and `topPoolName` now go through the same 100-char `tokenText`
+  bound as `symbol`. Pinned by `tests/bounds.test.ts` (200-char
+  provider names → at most 100 chars).
+- Deliberately left open: nothing in this scope. The remaining
+  round-1/round-2 notes that are still true but out of scope for this
+  pass: the audit's INFO items (capacity probe imprecision, disclosed;
+  `effectivePriceRatio` unused in production; search reads only page 1
+  and counts distinct mints) and the L-NEW-1-adjacent `dailyVolatilityPct`
+  chronological-bars assumption (safe on the live path, which sorts
+  ascending in `fetchPoolOhlcv`).

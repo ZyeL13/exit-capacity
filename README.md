@@ -107,7 +107,7 @@ CoinGecko Analyst/Pro defaults to `https://pro-api.coingecko.com/api/v3/onchain`
 - `/networks/solana/pools/{pool}/ohlcv/day?aggregate=1&limit=14`: daily open/high/low/close/volume bars for the primary pool. Feeds the volatility (close-to-close standard deviation, ≥3 bars) and volume-consistency (coefficient of variation, ≥2 bars) factors of the risk profile, and the 1σ volatility stress scenario. Optional evidence fails soft.
 - `/onchain/search/pools?query=&page=1`: name/symbol search. Pool rows are grouped by base-token mint so one symbol matching many mints shows disambiguation instead of a silent pick.
 
-For public GeckoTerminal development testing, `COINGECKO_BASE_URL=https://api.geckoterminal.com/api/v2 COINGECKO_API_KEY=dummy npm run dev` uses its corresponding paths and labels the stand-in. Live coordinator verification uses the actual Pro API.
+The CoinGecko Pro base URL is hardcoded in `lib/coingecko.ts` (`https://pro-api.coingecko.com/api/v3/onchain`); there is no base-URL override, so the API key header can only go to CoinGecko (round-2 audit F11).
 
 Jupiter calls only `GET https://api.jup.ag/swap/v2/order` with `inputMint`, USDC `outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, and integer `amount`. Omitting `taker` is quote-only per the [Jupiter v2 docs](https://developers.jup.ag/docs/swap). There is no signing, wallet connection, or execution path.
 

@@ -1,5 +1,5 @@
 import { withBudget } from "@/lib/budget";
-import { chargeRequest, clientIp } from "@/lib/limits";
+import { acquireColdSlot, chargeRequest, clientIp } from "@/lib/limits";
 import { errorResponse, json } from "@/lib/http";
 import { cachedReport } from "@/lib/inspection";
 import { getExitQuotes } from "@/lib/jupiter";
@@ -32,12 +32,19 @@ export async function GET(request: Request) {
     const report = cachedReport(mint);
     if (!report) throw new ServiceError("Inspect this mint first: quotes need its CoinGecko spot price and decimals.", 404);
     return await withBudget(async signal => {
-      const quotes = await getExitQuotes(
-        { token: report.token, metrics: { primaryLiquidityUsd: report.metrics.primaryLiquidityUsd } },
-        signal,
-        [size]
-      );
-      return json(quotes[0] ?? null);
+      // Same single-flight guard as inspect(): concurrent quote requests
+      // must not pile into the shared Jupiter queue and starve inspect
+      // quotes (round-2 audit S2). A busy slot fails fast with 429; the
+      // UI leaves that size model-only instead of inventing a quote.
+      const release = acquireColdSlot(signal);
+      try {
+        const quotes = await getExitQuotes(
+          { token: report.token, metrics: { primaryLiquidityUsd: report.metrics.primaryLiquidityUsd } },
+          signal,
+          [size]
+        );
+        return json(quotes[0] ?? null);
+      } finally { release(); }
     });
   } catch (error) { return errorResponse(error); }
 }

@@ -4,6 +4,11 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { POST as inspectPost } from "../app/api/inspect/route";
+
+// The eleven-request test below pins the Vercel-trusted-header path:
+// VERCEL=1 makes clientIp trust x-vercel-forwarded-for, so that test's
+// requests share one bucket. Other files run in separate processes.
+process.env.VERCEL = "1";
 import { buildAssessment } from "../lib/analyzer";
 import { withBudget } from "../lib/budget";
 import { InspectionTimeoutError, ServiceError } from "../lib/errors";

@@ -87,7 +87,9 @@ export function buildRiskProfile(input: RiskProfileInput): RiskProfile {
 
   const ratio = input.volumeToLiquidity;
   const thinOrFew = (usable(reserve) && reserve < 100_000) || input.poolCount <= 2;
-  if (!usable(ratio)) {
+  // A negative ratio is nonsense data, not a low ratio: score the unknown
+  // penalty (6) instead of the safest branch (round-2 audit L1).
+  if (!usable(ratio) || ratio < 0) {
     factors.push({ id: "turnover", label: "Volume / liquidity", points: 6, maxPoints: 12, detail: "Turnover cannot be calculated because volume or reserve data is missing.", value: null });
   } else if (ratio > 5) {
     factors.push({ id: "turnover", label: "Volume / liquidity", points: thinOrFew ? 12 : 4, maxPoints: 12, detail: thinOrFew ? "Turnover is above 5× with thin reserves or few returned pools." : "Turnover is above 5×, but reserves are deep and more than 2 pools were returned, so it scores less.", value: `${ratio.toFixed(2)}×` });

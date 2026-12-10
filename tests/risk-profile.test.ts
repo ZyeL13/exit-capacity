@@ -169,3 +169,7 @@ test("RISK: volume consistency uses OHLCV CV when present, pool-count fallback o
   assert.equal(buildRiskProfile(input({ volumeCv: null, poolCount: 4 })).factors.find(f => f.id === "consistency")!.points, 3);
   assert.equal(buildRiskProfile(input({ volumeCv: null, poolCount: 20 })).factors.find(f => f.id === "consistency")!.points, 0);
 });
+
+test("RISK: a negative volume/liquidity ratio scores the unknown penalty, never safety", () => {
+  assert.equal(buildRiskProfile(input({ volumeToLiquidity: -3 })).factors.find(f => f.id === "turnover")!.points, 6);
+});

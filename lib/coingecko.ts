@@ -4,27 +4,28 @@ import type { OhlcvBar } from "@/lib/exit-math";
 import { parseTokenInfo, tokenDecimals } from "@/lib/token-info";
 import { ConfigurationError, InspectionTimeoutError, NotFoundError, ServiceError } from "@/lib/errors";
 import { requestSignal } from "@/lib/budget";
-import { tokenText } from "@/lib/input";
+import { tokenText, validMint } from "@/lib/input";
 
 // FIX 1 — base URL was mixed up: api.coingecko.com is the Demo tier
 // (x-cg-demo-api-key). An Analyst / Pro key must go to pro-api.
-// Default is now the Pro base; override only for local testing, e.g.
-// COINGECKO_BASE_URL=https://api.geckoterminal.com/api/v2
-const BASE =
-  process.env.COINGECKO_BASE_URL?.replace(/\/$/, "") ||
-  "https://pro-api.coingecko.com/api/v3/onchain";
-const IS_PRO_BASE = BASE.includes("pro-api.coingecko.com");
-const KEY_HEADER = IS_PRO_BASE ? "x-cg-pro-api-key" : "x-cg-demo-api-key";
-export const MARKET_SOURCE = BASE.includes("api.geckoterminal.com")
-  ? "GeckoTerminal API (CoinGecko Onchain stand-in)"
-  : "CoinGecko Onchain DEX API";
+// The Pro base is hardcoded; there is no override (round-2 audit F11 —
+// an env-controlled base URL could redirect the API key header to
+// another host).
+const BASE = "https://pro-api.coingecko.com/api/v3/onchain";
+const KEY_HEADER = "x-cg-pro-api-key";
+export const MARKET_SOURCE = "CoinGecko Onchain DEX API";
 
 type Json = Record<string, any>;
 
 function numberOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
-  return Number.isFinite(n) ? n : null;
+  // Provider values are prices, reserves, volumes, caps and counts: a
+  // negative is nonsense data, not a value. Treat it as missing (null) so
+  // downstream factors score the partial penalty, never safety
+  // (round-2 audit L1).
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
 }
 function attrs(row: any): Json {
   return row && typeof row === "object" && row.attributes ? row.attributes : {};
@@ -34,6 +35,45 @@ function humanizeDexId(id: string): string {
     .split("-")
     .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
     .join(" ");
+}
+
+/** Largest upstream body cg() will accept (1 MiB). CoinGecko token/pool
+ * payloads are kilobytes; anything larger is a fault or abuse, never data
+ * (round-2 audit F6). */
+const MAX_CG_BODY_BYTES = 1_048_576;
+
+async function readBoundedJson(response: Response, signal?: AbortSignal): Promise<Json> {
+  // Hand-made stubs may carry only json(); production fetch always
+  // provides a body stream, which is the path this bound guards.
+  if (!response.body) return response.json();
+  const length = response.headers.get("content-length");
+  if (length !== null && Number(length) > MAX_CG_BODY_BYTES) {
+    throw new ServiceError("Market data response was too large.");
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_CG_BODY_BYTES) {
+        await reader.cancel();
+        throw new ServiceError("Market data response was too large.");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof ServiceError) throw error;
+    if (signal?.aborted || (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))) throw new InspectionTimeoutError();
+    throw new ServiceError("Market data response could not be read. Retry shortly.");
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+  try { return JSON.parse(new TextDecoder().decode(merged)); }
+  catch { throw new ServiceError("Market data response could not be read. Retry shortly."); }
 }
 
 async function cg(path: string, signal?: AbortSignal): Promise<Json> {
@@ -55,11 +95,7 @@ async function cg(path: string, signal?: AbortSignal): Promise<Json> {
     // Do not reflect upstream bodies: an authentication error can echo credentials.
     throw new ServiceError(`CoinGecko API error (${response.status}).`);
   }
-  try { return await response.json(); }
-  catch (error) {
-    if (signal?.aborted || (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))) throw new InspectionTimeoutError();
-    throw new ServiceError("Market data response could not be read. Retry shortly.");
-  }
+  return readBoundedJson(response, signal);
 }
 
 /** Start all market reads together; quote sizing can proceed before pools/info finish. */
@@ -69,7 +105,7 @@ export function startTokenInspection(address: string, signal?: AbortSignal) {
   const tokenResponse = cg(`/networks/${network}/tokens/${address}`, signal);
   // include=dex is required: pool attributes carry NO dex field.
   // The DEX name lives in the `included` array (type "dex").
-  const poolsResponse = cg(`/networks/${network}/tokens/${address}/pools?page=1&include=dex`, signal);
+  const poolsResponse = cg(`/networks/${network}/tokens/${address}/pools?page=1&per_page=20&include=dex`, signal);
   // Optional evidence must not take a valid market-data inspection down.
   const tokenInfo = cg(infoPath, signal).then(
     response => parseTokenInfo(response, `${MARKET_SOURCE} /info`, `${BASE}${infoPath}`),
@@ -111,11 +147,18 @@ export type OhlcvFetch = { poolAddress: string; bars: OhlcvBar[]; fetchedAt: str
  * callers that need OHLCV only as evidence must fail soft.
  */
 export async function fetchPoolOhlcv(poolAddress: string, signal?: AbortSignal): Promise<OhlcvFetch> {
+  // The pool address comes from provider rows, not the user: validate it
+  // before interpolation so a crafted address cannot reshape the request
+  // path (round-2 audit S3). Invalid addresses fail soft in the caller —
+  // OHLCV is optional evidence.
+  if (!validMint(poolAddress)) throw new ServiceError("Pool address is invalid.", 400);
   const response = await cg(`/networks/solana/pools/${poolAddress}/ohlcv/day?aggregate=1&limit=14`, signal);
   const list = response?.data?.attributes?.ohlcv_list;
   if (!Array.isArray(list)) throw new ServiceError("Pool OHLCV response was unusable.");
   const bars: OhlcvBar[] = [];
-  for (const row of list) {
+  // Only 14 bars are requested; cap the rows processed so a rogue payload
+  // cannot grow the loop without bound (round-2 audit F6).
+  for (const row of list.slice(0, 100)) {
     if (!Array.isArray(row) || row.length < 6) continue;
     const [timestamp, open, high, low, close, volume] = row.map((value: unknown) => Number(value));
     if (![timestamp, open, high, low, close, volume].every(Number.isFinite)) continue;
@@ -136,7 +179,7 @@ export async function searchPools(query: string, signal?: AbortSignal): Promise<
   if (trimmed.length < 2 || trimmed.length > 100) throw new ServiceError("Search text must be 2–100 characters.", 400);
   // cg() already prefixes the /onchain base: the search path is /search/pools,
   // not /onchain/search/pools (that double prefix 404s on the provider).
-  const response = await cg(`/search/pools?query=${encodeURIComponent(trimmed)}&page=1`, signal);
+  const response = await cg(`/search/pools?query=${encodeURIComponent(trimmed)}&page=1&per_page=20`, signal);
   const rows: any[] = Array.isArray(response.data) ? response.data : [];
   // The search response may include token rows with real name/symbol.
   const tokenNames = new Map<string, { name: string; symbol: string }>();
@@ -167,10 +210,10 @@ export async function searchPools(query: string, signal?: AbortSignal): Promise<
     const known = tokenNames.get(mint);
     const candidate: SearchCandidate = {
       mint,
-      name: known?.name ?? nameSegment,
+      name: tokenText(known?.name ?? nameSegment),
       symbol: tokenText((known?.symbol ?? nameSegment).toUpperCase()),
       topPoolAddress: String(a.address ?? a.pool_address ?? row.id ?? ""),
-      topPoolName: poolName || "Unknown pool",
+      topPoolName: tokenText(poolName || "Unknown pool"),
       dex,
       priceUsd: price,
       reserveUsd: reserve,

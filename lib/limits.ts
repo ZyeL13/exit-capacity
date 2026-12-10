@@ -13,10 +13,17 @@ export class RateLimitError extends ServiceError {
 }
 
 export function clientIp(request: Request): string {
-  // Vercel overwrites this header. The generic forwarded header is only for
-  // local/reverse-proxy use; enforce trusted forwarding at other deployments.
-  return (request.headers.get("x-vercel-forwarded-for") ?? request.headers.get("x-forwarded-for") ?? "local")
-    .split(",")[0].trim().slice(0, 128);
+  // Vercel sets VERCEL=1 and overwrites x-vercel-forwarded-for itself, so
+  // only on Vercel is that header a platform-supplied client IP.
+  if (process.env.VERCEL === "1") {
+    const forwarded = request.headers.get("x-vercel-forwarded-for");
+    if (forwarded) return forwarded.split(",")[0].trim().slice(0, 128);
+  }
+  // Anywhere else, never trust a client-supplied forwarding header: an
+  // attacker can forge x-forwarded-for to mint fresh rate-limit buckets
+  // (round-2 audit F1). Next.js route handlers expose no direct socket
+  // address, so non-Vercel requests share one fail-closed bucket.
+  return "direct";
 }
 
 export function chargeRequest(ip: string, cost = 1, now = Date.now()): void {
