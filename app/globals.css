@@ -64,3 +64,28 @@
 .input-row input{font-size:clamp(10px,1.56vw,12px)}
 @media(max-width:900px){.input-row{flex-direction:column}}
 @media(max-width:600px){.input-row input{padding:16px 6px}}
+
+.sub-heading { font-size: 12px; letter-spacing: .14em; margin: 24px 0 10px; color: var(--text) }
+.size-selector { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px }
+.size-selector button[aria-pressed="true"] { color: var(--bg); background: var(--accent); border-color: var(--accent) }
+.progress-line { font-size: 12px; color: var(--muted); letter-spacing: .08em; margin: 8px 0 0 }
+.selected-row { background: var(--panel-2) }
+.compare-table small { display: block; font-size: 10px; color: var(--muted); letter-spacing: 0; margin-top: 2px }
+.search-results { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px }
+.candidate-row { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; margin: 0 0 8px; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 0; cursor: pointer; font: inherit }
+.candidate-row:hover, .candidate-row:focus-visible { border-color: var(--accent) }
+.candidate-row strong { font-size: 14px }
+.candidate-row span { font-size: 12px; color: var(--muted) }
+.risk-panel { border: 1px solid var(--border); padding: 18px; margin-top: 20px }
+.risk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px }
+.risk-head h4 { margin: 0 0 4px }
+.risk-score { text-align: right; flex: none }
+.risk-score strong { display: block; font-size: 30px; line-height: 1; color: var(--text) }
+.risk-score span { font-size: 11px; letter-spacing: .14em; color: var(--muted) }
+.risk-panel .reserve-track { margin: 12px 0 16px }
+.risk-panel summary { cursor: pointer; font-size: 13px; color: var(--accent); margin-top: 14px }
+.capacity-panel { border: 1px solid var(--border); padding: 16px 18px; margin: 22px 0 0 }
+.capacity-panel h4 { margin: 0 0 6px }
+.capacity-panel p { margin: 0 0 6px }
+.stress-panel { margin-top: 24px }
+.stress-panel h4 { margin: 0 0 10px }

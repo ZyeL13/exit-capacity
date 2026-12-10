@@ -29,7 +29,7 @@ function data(reserve = 14_320_000, ratio = 5.59, pools = 20): InspectionData {
       holders: { count: 4_366_807, distribution_percentage: { top_10: "59.0612" }, last_updated: "2026-12-08T10:34:55Z" },
       mint_authority: "no", freeze_authority: "no", gt_score: 89.6103896103896, is_honeypot: "unknown"
     } } }, "CoinGecko /info", "/info"),
-    pools: Array.from({ length: pools }, (_, i) => ({ address: `pool-${i}`, name: "SOL / USDC", dex: "Orca", liquidityUsd: reserve, volume24hUsd: reserve * ratio, priceUsd: 100, transactions24h: 10, isBaseTokenPool: true })),
+    pools: Array.from({ length: pools }, (_, i) => ({ address: `pool-${i}`, name: "SOL / USDC", dex: "Orca", liquidityUsd: reserve, volume24hUsd: reserve * ratio, priceUsd: 100, transactions24h: 10, isBaseTokenPool: true, createdAt: "2024-10-18T06:09:47Z" })),
     metrics: { poolCount: pools, baseTokenPoolCount: pools, primaryLiquidityUsd: reserve, primaryVolume24hUsd: reserve * ratio, volumeToLiquidity: ratio, primaryIsBaseTokenPool: true, tokenTotalReserveUsd: reserve, tokenTotalVolume24hUsd: reserve * ratio }
   };
 }

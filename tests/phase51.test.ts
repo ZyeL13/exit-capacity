@@ -36,7 +36,8 @@ test("PHASE51: long fact values stay whole and horizontally reachable in every F
 test("PHASE51: both mint inputs stack across tablet widths and retain 44-character support", () => {
   const { home } = render(inspection(evidence()));
 
-  assert.match(home, /id="mint"[^>]*maxLength="44"/);
+  // EXIT CAPACITY: the inspect input also accepts a name/symbol search (100 chars); the watch input stays mint-only at 44.
+  assert.match(home, /id="mint"[^>]*maxLength="100"/);
   assert.match(home, /id="watch-mint"[^>]*maxLength="44"/);
   assert.match(css, /@media\(max-width:900px\)\{\.input-row\{flex-direction:column\}\}/,
     "the input and action must stack throughout the 601–900px band");

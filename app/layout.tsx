@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "EXIT PROTOCOL | Liquidity Intelligence",
+  title: "EXIT CAPACITY | Liquidity Intelligence",
   description: "Evidence-based liquidity inspection for Solana tokens."
 };
 

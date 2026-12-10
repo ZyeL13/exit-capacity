@@ -5,7 +5,8 @@ import { Database, Fingerprint, Radar } from "lucide-react";
 import { interpretationInput, requestInterpretation, type InterpretResult } from "@/lib/interpretation";
 import { MARKET_CAP_GROUPING_NOTE, MARKET_CAP_TIERS } from "@/lib/market-cap";
 import { authorityLabel, money, short, spotDifference, time } from "@/lib/presentation";
-import type { InspectionReport, SnapshotComparison } from "@/lib/types";
+import { applyStress, compareSize, EXIT_SIZES, STRESS_SCENARIOS, type StressScenarioId } from "@/lib/exit-math";
+import type { ExitQuote, InspectionReport, SnapshotComparison } from "@/lib/types";
 
 const reportTabs = [
   { id: "overview", label: "OVERVIEW" },
@@ -78,7 +79,7 @@ export function InspectionDossier({ report }: { report: InspectionReport }) {
     <div className="report-panel" {...panelProps("notes")}>
       <h4 className="subheading">PROVIDER EVIDENCE & DATA NOTES</h4>
       <dl className="evidence-facts"><Fact label="Provider GT Score" value={report.tokenInfo.gtScore === null ? "N/A" : `${report.tokenInfo.gtScore.toFixed(2)} / 100`}/><Fact label="Token-total reserve (provider)" value={money(report.token.totalReserveUsd)}/><Fact label="All-pool 24h volume" value={money(report.token.totalVolume24hUsd)}/><Fact label="/info evidence" value={report.tokenInfo.available ? "AVAILABLE" : "UNAVAILABLE"}/></dl>
-      <p className="source-note">GT Score is a CoinGecko field. No EXIT PROTOCOL risk score is calculated.</p>
+      <p className="source-note">GT Score is a CoinGecko field. The EXIT CAPACITY risk profile (0–100) is a separate documented heuristic shown in ASSESSMENT; it is not a CoinGecko field.</p>
       <p className="source-note">Source: {report.source}<br/>{report.tokenInfo.source} · {time(report.tokenInfo.fetchedAt)}</p>
       <ol className="numbered-observations">{report.tokenInfo.limitations.map((note, i) => <li key={i}>{note}</li>)}</ol>
     </div>
@@ -99,6 +100,102 @@ function MarketCapComparison({ tier }: { tier: InspectionReport["marketCapTier"]
 
 export function ExitQuotes({ report }: { report: InspectionReport }) {
   return <><div className="quote-grid">{report.exitQuotes.map(quote => <article className="quote-panel" key={quote.sellUsd}><div className="quote-size">${quote.sellUsd.toLocaleString()}<span>HYPOTHETICAL EXIT</span></div><div className={`quote-state ${quote.status}`}>{quote.status.toUpperCase()}</div>{quote.status === "available" ? <><strong className="quote-output">{quote.outputUsdc?.toLocaleString("en-US", { maximumFractionDigits: 4 })}<small> USDC</small></strong><div className="quote-difference"><span>Difference vs CoinGecko spot</span><strong>{spotDifference(quote.priceImpactVsSpotPct)}</strong></div><p className="source-note">Implied execution: ${quote.executionPriceUsd?.toPrecision(7)} / token.<br/>Router: {quote.router ?? "N/A"} · {quote.routeLabels.join(" → ") || "route labels not supplied"}</p></> : <p className="quote-reason">{quote.reason}</p>}<p className="source-note">Sell / both-sides reserve: {quote.sellToReservePct === null ? "N/A" : `${quote.sellToReservePct.toFixed(3)}%`}<br/>Quote time: {quote.quotedAt ? new Date(quote.quotedAt).toLocaleTimeString() : "N/A"} · fee: {quote.feeBps === null ? "N/A" : `${quote.feeBps} bps`}</p><details><summary>Quote evidence</summary><p className="source-note">{quote.comparison}</p><p className="source-note">Input base units: {quote.inputAmountRaw ?? "N/A"} · decimals: {report.token.decimals ?? "N/A"}</p></details></article>)}</div><p className="source-note">Jupiter Swap API v2 /order · quote only · 1 USDC = $1 assumed. An above-spot quote can reflect fees, timing, or routing. It is not a guaranteed premium. No swap is executed.</p></>;
+}
+
+const pct = (value: number | null, digits = 2) => value === null || !Number.isFinite(value) ? "N/A" : `${value.toFixed(digits)}%`;
+
+/** Seven-size estimate-vs-quote comparison. Model numbers are a reserve-curve proxy, never quotes. */
+export function EstimateVsQuoteTable({ report, extraQuotes, selectedSize, onSelectSize }: {
+  report: InspectionReport;
+  extraQuotes: Record<number, ExitQuote>;
+  selectedSize: number;
+  onSelectSize: (size: number) => void;
+}) {
+  const rows = [...EXIT_SIZES].map(sellUsd => {
+    const quote = report.exitQuotes.find(item => item.sellUsd === sellUsd) ?? extraQuotes[sellUsd] ?? null;
+    const row = compareSize({
+      sellUsd,
+      spotPriceUsd: report.token.priceUsd,
+      reserveUsd: report.metrics.primaryLiquidityUsd,
+      quote: quote && quote.status === "available"
+        ? { outputUsd: quote.outputUsdc, executionPriceUsd: quote.executionPriceUsd, feeBps: quote.feeBps }
+        : null
+    });
+    return { ...row, quoteState: quote === null ? "pending" : quote.status, quoteReason: quote?.reason ?? null };
+  });
+  return <>
+    <div className="size-selector" role="group" aria-label="Exit size">
+      {[...EXIT_SIZES].map(size => <button type="button" key={size} className="secondary-button" aria-pressed={selectedSize === size} onClick={() => onSelectSize(size)}>${size.toLocaleString("en-US")}</button>)}
+    </div>
+    <div className="table-wrap"><table className="compare-table"><thead><tr><th scope="col">SIZE</th><th scope="col">MODEL OUTPUT · PROXY</th><th scope="col">MODEL IMPACT</th><th scope="col">JUPITER QUOTE</th><th scope="col">SLIPPAGE VS MODEL</th><th scope="col">EXEC COST</th><th scope="col">FEE</th></tr></thead><tbody>
+      {rows.map(row => <tr key={row.sellUsd} className={row.sellUsd === selectedSize ? "selected-row" : ""}>
+        <td>${row.sellUsd.toLocaleString("en-US")}</td>
+        <td>{row.model.available ? `$${row.model.modelOutputUsd!.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "Unavailable"}{row.model.available ? "" : <small>{row.model.reason}</small>}</td>
+        <td>{pct(row.model.modelImpactPct)}</td>
+        <td>{row.quoteState === "available" ? `$${row.quoteOutputUsd!.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : row.quoteState === "pending" ? "Quoting…" : "Unavailable"}{row.quoteState === "unavailable" ? <small>{row.quoteReason}</small> : null}</td>
+        <td>{pct(row.slippageVsModelPct)}</td>
+        <td>{row.executionCostUsd === null ? "N/A" : `$${row.executionCostUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}`}</td>
+        <td>{row.feeUsd === null ? "N/A" : `$${row.feeUsd.toLocaleString("en-US", { maximumFractionDigits: 4 })}`}</td>
+      </tr>)}
+    </tbody></table></div>
+    <p className="source-note">Model output is a constant-product reserve-curve proxy (50/50 split by value at CoinGecko spot). It is not a quote and not executable depth. The Jupiter quote is indicative at its timestamp; slippage is the quote&apos;s deviation from the model estimate, and execution cost is spot value minus quoted output. Fees are shown separately.</p>
+  </>;
+}
+
+/** Model-based exit capacity under the 2% cost / 1% slippage caps. */
+export function CapacityPanel({ report }: { report: InspectionReport }) {
+  const capacity = report.exitCapacity;
+  if (!capacity.available) return <p className="source-note">EXIT CAPACITY: unavailable — {capacity.reason}</p>;
+  return <div className="capacity-panel">
+    <h4>EXIT CAPACITY</h4>
+    <p>Largest size verified within 2% execution cost and 1% slippage: <strong>${capacity.capacityUsd?.toLocaleString("en-US")}</strong>
+      {capacity.upperBoundUsd !== null ? <> · first size known to break a cap: ${capacity.upperBoundUsd.toLocaleString("en-US")}</> : null}
+      {` · binding: ${capacity.bindingConstraint} · ${capacity.probes} probes`}</p>
+    <p className="source-note">Model-based capacity from the reserve-curve proxy, not a live quote. The binary search verifies whole-dollar sizes; the true boundary sits between the verified size and the first violating size.</p>
+  </div>;
+}
+
+/** Hypothetical liquidity stress on the reserve-curve proxy, beside the live baseline. */
+export function StressPanel({ report, selectedSize }: { report: InspectionReport; selectedSize: number }) {
+  const [scenario, setScenario] = useState<StressScenarioId>("reserve-25");
+  const { baseline, stressed } = applyStress({
+    sellUsd: selectedSize,
+    spotPriceUsd: report.token.priceUsd,
+    reserveUsd: report.metrics.primaryLiquidityUsd,
+    scenario,
+    volatilityPct: report.ohlcv?.volatilityPct ?? null
+  });
+  return <div className="stress-panel">
+    <h4>LIQUIDITY STRESS · ${selectedSize.toLocaleString("en-US")} EXIT</h4>
+    <div className="size-selector" role="group" aria-label="Stress scenario">
+      {STRESS_SCENARIOS.map(item => <button type="button" key={item.id} className="secondary-button" aria-pressed={scenario === item.id} onClick={() => setScenario(item.id)}>{item.label}</button>)}
+    </div>
+    {!baseline.available ? <p className="error-line" role="alert">{baseline.reason}</p> : !stressed.available ? <p className="error-line" role="alert">{stressed.reason}</p> : <>
+      <div className="table-wrap"><table className="compare-table"><thead><tr><th scope="col">METRIC</th><th scope="col">BASELINE · MODEL</th><th scope="col">STRESSED · PROXY</th><th scope="col">CHANGE</th></tr></thead><tbody>
+        <tr><th scope="row">Estimated output</th><td>${baseline.modelOutputUsd!.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td><td>${stressed.stressedOutputUsd!.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td><td>{pct(stressed.outputChangePct)}</td></tr>
+        <tr><th scope="row">Execution cost</th><td>${baseline.executionCostUsd!.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td><td>${stressed.stressedCostUsd!.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td><td>{pct(stressed.costChangePct)}</td></tr>
+        <tr><th scope="row">Price impact</th><td>{pct(baseline.modelImpactPct)}</td><td>{pct(stressed.stressedImpactPct)}</td><td>{baseline.modelImpactPct !== null && stressed.stressedImpactPct !== null ? `${(stressed.stressedImpactPct - baseline.modelImpactPct).toFixed(2)} pp` : "N/A"}</td></tr>
+      </tbody></table></div>
+      <p className="source-note">{stressed.assumption}</p>
+      <p className="source-note">Baseline is the unstressed model estimate for the selected size. The live Jupiter quote for this size, when available, is the unstressed executable reference in the table above — stressed numbers are never quotes.</p>
+    </>}
+  </div>;
+}
+
+/** Additive 0–100 heuristic risk profile. Never changes the assessment status. */
+export function RiskProfilePanel({ report }: { report: InspectionReport }) {
+  const profile = report.riskProfile;
+  return <article className="risk-panel" aria-label="Exit risk profile">
+    <div className="risk-head">
+      <div><h4>EXIT RISK PROFILE</h4><p className="source-note">Deterministic heuristic, 0–100. Higher means higher exit risk. It does not change the status above.</p></div>
+      <div className="risk-score"><strong>{profile.score}</strong><span>{profile.classification}</span></div>
+    </div>
+    <div className="reserve-track" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, profile.score))}%` }}/></div>
+    <div className="table-wrap"><table className="compare-table"><thead><tr><th scope="col">FACTOR</th><th scope="col">POINTS</th><th scope="col">WHY</th></tr></thead><tbody>
+      {profile.factors.map(factor => <tr key={factor.id}><th scope="row">{factor.label}{factor.value !== null ? <small>{factor.value}</small> : null}</th><td>{factor.points} / {factor.maxPoints}</td><td>{factor.detail}</td></tr>)}
+    </tbody></table></div>
+    <details><summary>How this score is calculated</summary><p className="source-note">{profile.method}</p><p className="source-note">{profile.explanation}</p><p className="source-note">Weights: pool liquidity 20, volume / liquidity 12, 24h volume 10, recent volatility 12, pool age 10, liquidity consistency 10, execution cost 16, data freshness 10. Classification: 0–24 LOW, 25–49 MODERATE, 50–74 ELEVATED, 75–100 SEVERE. Volatility is daily close-to-close standard deviation from pool OHLCV; consistency is the coefficient of variation of daily volumes, falling back to returned-pool count when OHLCV is unavailable.</p></details>
+  </article>;
 }
 
 export function AssessmentPanel({ report, comparison, watchBusy, onWatch }: { report: InspectionReport; comparison: SnapshotComparison | null | undefined; watchBusy: boolean; onWatch: () => void }) {

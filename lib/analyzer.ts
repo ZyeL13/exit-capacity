@@ -33,7 +33,7 @@ export function buildAssessment(data: InspectionData, exitQuotes: ExitQuote[] = 
     if (authority.state === "live") observations.push(`${info.source}: ${label.toLowerCase()} authority is still live${authority.address ? ` (${authority.address})` : ""}; ${label === "Mint" ? "additional tokens may be minted" : "token accounts may be frozen"}.`);
     if (authority.state === "revoked") observations.push(`${info.source}: ${label.toLowerCase()} authority is reported revoked or assigned to a recognized unusable address.`);
   }
-  if (info.gtScore !== null) observations.push(`${info.source}: GT Score is ${info.gtScore.toFixed(2)} / 100, a provider field; it is not an EXIT PROTOCOL risk score or a safety guarantee.`);
+  if (info.gtScore !== null) observations.push(`${info.source}: GT Score is ${info.gtScore.toFixed(2)} / 100, a provider field; it is not the EXIT CAPACITY risk profile or a safety guarantee.`);
   if (info.honeypot !== null) observations.push(`${info.source}: honeypot flag is ${info.honeypot ? "TRUE; investigate sell restrictions" : "FALSE; this alone does not establish sellability"}.`);
   if (data.token.decimals === null) limitations.push("Token decimals are N/A in both token and /info data; base-unit exit amounts cannot be calculated.");
 

@@ -2,11 +2,13 @@ import "server-only";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ExitQuote, InspectionData, QuoteFailureKind } from "@/lib/types";
 import { requestSignal } from "@/lib/budget";
+import { CORE_SIZES } from "@/lib/exit-math";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const ORDER_URL = "https://api.jup.ag/swap/v2/order";
 const SOURCE = "Jupiter Swap API v2 /order (quote only)" as const;
-const SELL_SIZES = [100, 1_000, 10_000];
+/** Sizes quoted inside /api/inspect. All seven sizes would exceed the 10s response budget at 0.5 RPS. */
+const SELL_SIZES = [...CORE_SIZES];
 const U64_MAX = BigInt("18446744073709551615");
 
 class QuoteFailure extends Error {

@@ -3,8 +3,10 @@
 import React, { useEffect, useState } from "react";
 import { Activity, AlertTriangle, ArrowUpRight, Crosshair, Radar, ScanSearch, ShieldCheck, Terminal } from "lucide-react";
 import { money, short, time } from "@/lib/presentation";
-import type { CheckResult, InspectionReport, SnapshotPoint, WatchAlert, WatchList } from "@/lib/types";
-import { AssessmentPanel, Empty, ExitQuotes, InspectionDossier, Status } from "./report-evidence";
+import { validMint } from "@/lib/input";
+import { EXTRA_SIZES } from "@/lib/exit-math";
+import type { CheckResult, ExitQuote, InspectionReport, SearchCandidate, SnapshotPoint, WatchAlert, WatchList } from "@/lib/types";
+import { AssessmentPanel, CapacityPanel, Empty, EstimateVsQuoteTable, ExitQuotes, InspectionDossier, RiskProfilePanel, Status, StressPanel } from "./report-evidence";
 import { MintPresets } from "./mint-presets";
 
 const steps = ["INSPECT", "STRESS TEST", "ASSESSMENT", "MONITOR", "ALERT"];
@@ -28,6 +30,11 @@ export default function Home() {
   const [watchError, setWatchError] = useState("");
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [watchMessage, setWatchMessage] = useState("");
+  const [candidates, setCandidates] = useState<SearchCandidate[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [extraQuotes, setExtraQuotes] = useState<Record<number, ExitQuote>>({});
+  const [extraProgress, setExtraProgress] = useState<string | null>(null);
+  const [selectedSize, setSelectedSize] = useState(1_000);
 
   async function refreshWatch() {
     try { setWatch(await api<WatchList>("/api/watch")); setWatchError(""); }
@@ -36,18 +43,61 @@ export default function Home() {
   }
   useEffect(() => { void refreshWatch(); }, []);
 
-  async function inspect() {
+  async function inspect(mint: string) {
     if (loading) return;
     setError("");
-    if (!address.trim()) { setError("Enter a Solana token mint address."); return; }
+    setCandidates(null);
     setLoading(true);
     setReport(null);
     try {
-      setReport(await api<InspectionReport>("/api/inspect", { address: address.trim() }));
+      setReport(await api<InspectionReport>("/api/inspect", { address: mint.trim() }));
       // History is refreshed explicitly in MONITOR; inspecting costs one request.
     } catch (error) { setError(error instanceof Error ? error.message : "Inspection failed."); }
     finally { setLoading(false); }
   }
+  async function submitSearch() {
+    if (loading || searching) return;
+    setError("");
+    const query = address.trim();
+    if (!query) { setError("Enter a Solana token mint address, name, or symbol."); return; }
+    // Mint addresses go straight to inspect; anything else is a name/symbol search.
+    if (validMint(query)) { void inspect(query); return; }
+    setSearching(true);
+    setCandidates(null);
+    try {
+      const result = await api<{ candidates: SearchCandidate[]; totalMatches: number }>(`/api/search?q=${encodeURIComponent(query)}`);
+      if (result.candidates.length === 0) { setError(`No pools found for “${query}”. Try a mint address or another name.`); return; }
+      if (result.candidates.length === 1) { void inspect(result.candidates[0].mint); return; }
+      setCandidates(result.candidates);
+    } catch (error) { setError(error instanceof Error ? error.message : "Search failed."); }
+    finally { setSearching(false); }
+  }
+  // The four extra exit sizes arrive one at a time (keyless Jupiter pace
+  // is 0.5 RPS); the report and its three core quotes render first.
+  useEffect(() => {
+    if (!report) { setExtraQuotes({}); setExtraProgress(null); return; }
+    let cancelled = false;
+    setExtraQuotes({});
+    setExtraProgress("Fetching extra exit quotes…");
+    void (async () => {
+      const collected: Record<number, ExitQuote> = {};
+      for (const size of EXTRA_SIZES) {
+        if (cancelled) return;
+        setExtraProgress(`Quoting $${size.toLocaleString("en-US")} exit…`);
+        try {
+          const quote = await api<ExitQuote>(`/api/quotes?mint=${report.token.address}&size=${size}`);
+          if (cancelled) return;
+          collected[size] = quote;
+          setExtraQuotes({ ...collected });
+        } catch {
+          if (cancelled) return;
+          // That size stays model-only in the comparison table; never invent a quote.
+        }
+      }
+      if (!cancelled) setExtraProgress(null);
+    })();
+    return () => { cancelled = true; };
+  }, [report]);
   async function addWatch(mint: string) {
     if (watchBusy) return;
     setWatchBusy(true); setWatchError(""); setWatchMessage("");
@@ -74,7 +124,7 @@ export default function Home() {
 
   return <main className="shell">
     <header className="topbar">
-      <a className="brand" href="#inspect"><div className="brand-mark"><Crosshair size={20}/></div><div><div className="brand-name">EXIT PROTOCOL</div><div className="brand-sub">FORENSIC TERMINAL / SOLANA</div></div></a>
+      <a className="brand" href="#inspect"><div className="brand-mark"><Crosshair size={20}/></div><div><div className="brand-name">EXIT CAPACITY</div><div className="brand-sub">FORENSIC TERMINAL / SOLANA</div></div></a>
       <div className="top-status">READ ONLY <span>/</span> MAINNET EVIDENCE</div>
     </header>
     <section className="hero">
@@ -87,12 +137,20 @@ export default function Home() {
     <section id="inspect" className="investigation-section">
       <Step number="01" title="INSPECT" detail="OPEN THE CASE" icon={<ScanSearch size={17}/>}/>
       <div className="inspect-panel">
-        <form onSubmit={event => { event.preventDefault(); void inspect(); }}>
-          <label htmlFor="mint">SOLANA TOKEN MINT</label>
-          <div className="input-row"><input id="mint" value={address} onChange={event => setAddress(event.target.value)} placeholder="Paste a token mint address…" spellCheck={false} maxLength={44} required/><button disabled={loading || watchBusy}>{loading ? "INSPECTING…" : "INSPECT TOKEN"}<ArrowUpRight size={15}/></button></div>
+        <form onSubmit={event => { event.preventDefault(); void submitSearch(); }}>
+          <label htmlFor="mint">SOLANA TOKEN MINT, NAME, OR SYMBOL</label>
+          <div className="input-row"><input id="mint" value={address} onChange={event => setAddress(event.target.value)} placeholder="Paste a mint address, or search a name / symbol…" spellCheck={false} maxLength={100} required/><button disabled={loading || searching || watchBusy}>{loading ? "INSPECTING…" : searching ? "SEARCHING…" : "INSPECT TOKEN"}<ArrowUpRight size={15}/></button></div>
         </form>
         <div className="input-foot"><span>POOLS · HOLDERS · AUTHORITY · MARKET CONDITION</span><MintPresets onSelect={setAddress}/></div>
         {error && <p className="error-line" role="alert"><AlertTriangle size={14}/>{error}</p>}
+        {candidates && <div className="search-results" role="listbox" aria-label="Matching tokens">
+          <p className="source-note">Several tokens match — pick one. Nothing is inspected until you choose.</p>
+          {candidates.map(candidate => <button type="button" key={candidate.mint} className="candidate-row" role="option" aria-selected={false} onClick={() => void inspect(candidate.mint)}>
+            <strong>{candidate.symbol} · {candidate.name}</strong>
+            <span className="address">{candidate.mint}</span>
+            <span>{candidate.poolCount} pool{candidate.poolCount === 1 ? "" : "s"} · top pool {short(candidate.topPoolAddress)} · {money(candidate.reserveUsd)} reserve · {money(candidate.priceUsd)} spot</span>
+          </button>)}
+        </div>}
         {loading && <div className="loading-panel" role="status"><Activity size={16}/><span>GATHERING EVIDENCE AND QUOTES · UP TO 9 SECONDS</span></div>}
       </div>
       {report && <InspectionDossier key={report.inspectedAt} report={report}/>}
@@ -100,13 +158,23 @@ export default function Home() {
 
     <section id="stress-test" className="investigation-section">
       <Step number="02" title="STRESS TEST" detail="CAN THE EXIT BE QUOTED?" icon={<Activity size={17}/>}/>
-      <p className="section-intro">Three hypothetical exits. Actual Jupiter quotes into USDC, sized from CoinGecko spot.</p>
-      {report ? <ExitQuotes report={report}/> : <Empty text="Inspect a mint to request $100 / $1,000 / $10,000 exit quotes."/>}
+      <p className="section-intro">Seven hypothetical exits. Live Jupiter quotes into USDC, sized from CoinGecko spot, beside model estimates from the reserve curve — and what the exit costs when liquidity thins.</p>
+      {report ? <>
+        <ExitQuotes report={report}/>
+        {extraProgress && <p className="progress-line" role="status">{extraProgress}</p>}
+        <h3 className="sub-heading">ESTIMATE VS QUOTE</h3>
+        <EstimateVsQuoteTable report={report} extraQuotes={extraQuotes} selectedSize={selectedSize} onSelectSize={setSelectedSize}/>
+        <CapacityPanel report={report}/>
+        <StressPanel report={report} selectedSize={selectedSize}/>
+      </> : <Empty text="Inspect a mint to request $100–$10,000 exit quotes, model estimates, and stress scenarios."/>}
     </section>
 
     <section id="assessment" className="investigation-section">
       <Step number="03" title="ASSESSMENT" detail="FOLLOW THE EVIDENCE" icon={<ShieldCheck size={17}/>}/>
-      {report ? <AssessmentPanel report={report} comparison={comparison} watchBusy={watchBusy} onWatch={() => void addWatch(report.token.address)}/> : <Empty text="A status appears with its reasons after inspection. No risk score is invented."/>}
+      {report ? <>
+        <AssessmentPanel report={report} comparison={comparison} watchBusy={watchBusy} onWatch={() => void addWatch(report.token.address)}/>
+        <RiskProfilePanel report={report}/>
+      </> : <Empty text="A status appears with its reasons after inspection. The risk profile is a documented heuristic, shown beside the status."/>}
     </section>
 
     <section id="monitor" className="investigation-section">
@@ -130,7 +198,7 @@ export default function Home() {
       <p className="source-note">Alerts are recorded here after a successful check. No email, push notification, or continuous background polling. Pool absence means absent from the provider's first page; quote failure may be a provider outage.</p>
     </section>
 
-    <footer><div>EXIT PROTOCOL · READ-ONLY EVIDENCE<br/>Data by CoinGecko · quotes by Jupiter</div><div>10 request units / minute / IP · inspect 1, check 2<br/>Rate limit, cold-request guard & mint cache are per instance; resets and extra instances weaken them.</div></footer>
+    <footer><div>EXIT CAPACITY · READ-ONLY EVIDENCE<br/>Data by CoinGecko · quotes by Jupiter</div><div>10 request units / minute / IP · inspect 1, check 2, quote 1<br/>Rate limit, cold-request guard & mint cache are per instance; resets and extra instances weaken them.</div></footer>
   </main>;
 }
 

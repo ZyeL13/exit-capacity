@@ -1,5 +1,6 @@
 import "server-only";
-import type { InspectionData, PoolEvidence } from "@/lib/types";
+import type { InspectionData, PoolEvidence, SearchCandidate } from "@/lib/types";
+import type { OhlcvBar } from "@/lib/exit-math";
 import { parseTokenInfo, tokenDecimals } from "@/lib/token-info";
 import { ConfigurationError, InspectionTimeoutError, NotFoundError, ServiceError } from "@/lib/errors";
 import { requestSignal } from "@/lib/budget";
@@ -101,6 +102,97 @@ export function inspectToken(address: string, signal?: AbortSignal): Promise<Ins
   return startTokenInspection(address, signal).data;
 }
 
+export type OhlcvFetch = { poolAddress: string; bars: OhlcvBar[]; fetchedAt: string };
+
+/**
+ * Daily OHLCV bars for one pool, oldest first. The provider returns
+ * [timestamp, open, high, low, close, volume] rows. Candles are market
+ * history, never executable depth. Throws on any unusable response;
+ * callers that need OHLCV only as evidence must fail soft.
+ */
+export async function fetchPoolOhlcv(poolAddress: string, signal?: AbortSignal): Promise<OhlcvFetch> {
+  const response = await cg(`/networks/solana/pools/${poolAddress}/ohlcv/day?aggregate=1&limit=14`, signal);
+  const list = response?.data?.attributes?.ohlcv_list;
+  if (!Array.isArray(list)) throw new ServiceError("Pool OHLCV response was unusable.");
+  const bars: OhlcvBar[] = [];
+  for (const row of list) {
+    if (!Array.isArray(row) || row.length < 6) continue;
+    const [timestamp, open, high, low, close, volume] = row.map((value: unknown) => Number(value));
+    if (![timestamp, open, high, low, close, volume].every(Number.isFinite)) continue;
+    bars.push({ timestamp, open, high, low, close, volume });
+  }
+  bars.sort((a, b) => a.timestamp - b.timestamp);
+  return { poolAddress, bars, fetchedAt: new Date().toISOString() };
+}
+
+/**
+ * Search pools by token name, symbol, or contract address. Groups pool
+ * rows by their base-token mint: one symbol can match many mints, and
+ * the caller must show disambiguation instead of picking one silently.
+ * Returns at most 8 distinct mints, best reserve first.
+ */
+export async function searchPools(query: string, signal?: AbortSignal): Promise<{ candidates: SearchCandidate[]; totalMatches: number }> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2 || trimmed.length > 100) throw new ServiceError("Search text must be 2–100 characters.", 400);
+  // cg() already prefixes the /onchain base: the search path is /search/pools,
+  // not /onchain/search/pools (that double prefix 404s on the provider).
+  const response = await cg(`/search/pools?query=${encodeURIComponent(trimmed)}&page=1`, signal);
+  const rows: any[] = Array.isArray(response.data) ? response.data : [];
+  // The search response may include token rows with real name/symbol.
+  const tokenNames = new Map<string, { name: string; symbol: string }>();
+  if (Array.isArray(response.included)) {
+    for (const item of response.included) {
+      if (item?.type === "token" && typeof item.id === "string" && item.id.startsWith("solana_")) {
+        const a = attrs(item);
+        if (typeof a.name === "string" && typeof a.symbol === "string") {
+          tokenNames.set(item.id.slice("solana_".length), { name: a.name, symbol: a.symbol });
+        }
+      }
+    }
+  }
+  const byMint = new Map<string, SearchCandidate>();
+  for (const row of rows) {
+    const a = attrs(row);
+    const baseId = row?.relationships?.base_token?.data?.id;
+    if (typeof baseId !== "string" || !baseId.startsWith("solana_")) continue;
+    const mint = baseId.slice("solana_".length);
+    const reserve = numberOrNull(a.reserve_in_usd ?? a.total_reserve_in_usd);
+    const price = numberOrNull(a.base_token_price_usd);
+    const dexId = row?.relationships?.dex?.data?.id;
+    const dex = typeof dexId === "string" ? humanizeDexId(dexId) : "Unknown DEX";
+    // Pool names read "SYMBOL / QUOTE" (e.g. "Fartcoin / SOL"); the first
+    // segment is the displayed base-token symbol when no token row is included.
+    const poolName = String(a.name ?? "");
+    const nameSegment = poolName.split(" / ")[0]?.trim() || trimmed;
+    const known = tokenNames.get(mint);
+    const candidate: SearchCandidate = {
+      mint,
+      name: known?.name ?? nameSegment,
+      symbol: tokenText((known?.symbol ?? nameSegment).toUpperCase()),
+      topPoolAddress: String(a.address ?? a.pool_address ?? row.id ?? ""),
+      topPoolName: poolName || "Unknown pool",
+      dex,
+      priceUsd: price,
+      reserveUsd: reserve,
+      poolCount: 1
+    };
+    const existing = byMint.get(mint);
+    if (!existing) { byMint.set(mint, candidate); continue; }
+    existing.poolCount++;
+    if ((reserve ?? -1) > (existing.reserveUsd ?? -1)) {
+      existing.topPoolAddress = candidate.topPoolAddress;
+      existing.topPoolName = candidate.topPoolName;
+      existing.dex = candidate.dex;
+      existing.priceUsd = candidate.priceUsd;
+      existing.reserveUsd = candidate.reserveUsd;
+    }
+  }
+  const candidates = [...byMint.values()]
+    .sort((a, b) => (b.reserveUsd ?? -1) - (a.reserveUsd ?? -1))
+    .slice(0, 8);
+  return { candidates, totalMatches: byMint.size };
+}
+
 function inspectionData(tokenResponse: Json, token: InspectionData["token"], poolsResponse: Json, tokenInfo: InspectionData["tokenInfo"]): InspectionData {
   // FIX 2 — resolve DEX names from `included`, fallback to the
   // relationships.dex id (e.g. "raydium-clmm" -> "Raydium Clmm").
@@ -134,7 +226,8 @@ function inspectionData(tokenResponse: Json, token: InspectionData["token"], poo
       volume24hUsd: numberOrNull(a.volume_usd?.h24 ?? a.volume_24h_usd),
       priceUsd: numberOrNull(a.base_token_price_usd ?? a.price_usd),
       transactions24h: buys !== null && sells !== null ? buys + sells : null,
-      isBaseTokenPool: typeof baseId === "string" && baseId === `solana_${token.address}`
+      isBaseTokenPool: typeof baseId === "string" && baseId === `solana_${token.address}`,
+      createdAt: typeof a.pool_created_at === "string" ? a.pool_created_at : null
     };
   }).sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1));
 

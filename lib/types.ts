@@ -1,4 +1,6 @@
 import type { MarketCapTier } from "./market-cap";
+import type { CapacityResult, ModelEstimate, OhlcvBar } from "./exit-math";
+import type { RiskProfile } from "./risk-profile";
 
 export type PoolEvidence = {
   address: string;
@@ -11,6 +13,36 @@ export type PoolEvidence = {
   transactions24h: number | null;
   /** True when the inspected token is the pool's base token. */
   isBaseTokenPool: boolean;
+  /** Pool creation time from the provider, or null when not returned. */
+  createdAt: string | null;
+};
+
+/** One daily OHLCV bar: [timestamp, open, high, low, close, volume]. */
+export type { OhlcvBar } from "./exit-math";
+
+export type OhlcvEvidence = {
+  poolAddress: string;
+  bars: OhlcvBar[];
+  /** Sample stdev of daily close-to-close returns, in percent; null when fewer than 3 bars. */
+  volatilityPct: number | null;
+  /** Coefficient of variation of daily volumes; null when fewer than 2 bars. */
+  volumeCv: number | null;
+  fetchedAt: string;
+  /** Non-null when OHLCV could not be fetched or was unusable. */
+  reason: string | null;
+};
+
+/** One distinct mint matching a name/symbol search, with its top pool. */
+export type SearchCandidate = {
+  mint: string;
+  name: string;
+  symbol: string;
+  topPoolAddress: string;
+  topPoolName: string;
+  dex: string;
+  priceUsd: number | null;
+  reserveUsd: number | null;
+  poolCount: number;
 };
 
 export type AuthorityEvidence = {
@@ -118,6 +150,14 @@ export type SnapshotStorage = {
 export type InspectionReport = InspectionEvidence & {
   snapshotStorage: SnapshotStorage;
   cache: { hit: boolean; expiresAt: string };
+  /** Reserve-curve proxy estimates for all seven exit sizes (model only, never quotes). */
+  modelEstimates: ModelEstimate[];
+  /** Largest verified exit size under the 2% cost / 1% slippage caps (model-based). */
+  exitCapacity: CapacityResult;
+  /** Deterministic heuristic risk profile (0–100). Additive; never changes the assessment status. */
+  riskProfile: RiskProfile;
+  /** Daily OHLCV for the primary pool, or null when the fetch failed (fail-soft). */
+  ohlcv: OhlcvEvidence | null;
 };
 
 export type SnapshotPoint = {
