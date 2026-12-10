@@ -198,6 +198,31 @@ test("ENGINE: reserve stress matches hand computation; volume and volatility sce
   assert.equal(noData.stressed.available, false);
 });
 
+test("ENGINE: volatility stress above 100% clamps stressed output at zero, never negative", () => {
+  // A memecoin with +200% days can have daily volatility above 100%.
+  // A 1σ adverse move cannot lose more than the sale itself.
+  const result = applyStress({ sellUsd: 100, spotPriceUsd: 100, reserveUsd: 120_000, scenario: "volatility-1sigma", volatilityPct: 150 });
+  assert.equal(result.stressed.available, true);
+  assert.equal(result.stressed.stressedOutputUsd, 0);
+  assert.equal(result.stressed.stressedCostUsd, 100);
+  assert.equal(result.stressed.stressedImpactPct, 100);
+  assert.equal(result.stressed.outputChangePct, -100);
+});
+
+test("ENGINE: model-vs-model capacity never binds on slippage (round-2 audit M-NEW-1)", () => {
+  // When quote and expected price come from the same model, slippage is
+  // identically 0 on every probe, so the search reduces to the cost cap.
+  // "slippage" as bindingConstraint is only reachable with an independent
+  // quote function (see the live-quote slippage test below).
+  for (const reserve of [1_000, 10_000, 120_000, 1_000_000, 10_000_000]) {
+    const quote = modelQuoteFn(100, reserve);
+    const expected = (sellUsd: number) => modelEstimate({ sellUsd, spotPriceUsd: 100, reserveUsd: reserve }).effectivePriceUsd;
+    const result = findExitCapacity({ quote, expectedExecutionPrice: expected, spotPriceUsd: 100, method: "reserve-curve-proxy" });
+    assert.notEqual(result.bindingConstraint, "slippage", `reserve ${reserve} bound on slippage`);
+    assert.ok(result.bindingConstraint === "execution-cost" || result.bindingConstraint === "max-size" || result.bindingConstraint === null, `reserve ${reserve}: ${result.bindingConstraint}`);
+  }
+});
+
 test("ENGINE: capacity search finds the cost-bound size for the reference case (hand-computed ≈ $1,224)", () => {
   // Cost% at size X = X / (60000 + X) * 100 <= 2  ->  X <= 1224.49.
   const quote = modelQuoteFn(100, 120_000);

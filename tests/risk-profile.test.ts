@@ -111,6 +111,36 @@ test("RISK: classification boundaries are 25 / 50 / 75", () => {
   assert.equal(overBoundary.classification, "MODERATE");
 });
 
+test("RISK: exact scores 50 and 75 land on ELEVATED and SEVERE", () => {
+  const at50 = buildRiskProfile(input({
+    primaryReserveUsd: 50_000, // 14
+    volume24hUsd: 5_000, // 10
+    volumeToLiquidity: 3, // 2
+    volatilityPct: 10, // 8
+    poolAgeDays: 20, // 7
+    poolCount: 20, baseTokenPoolCount: 5,
+    volumeCv: 0.7, // 6
+    largestImpactPct: 0.7 // 3
+  }));
+  // 14 + 10 + 2 + 8 + 7 + 6 + 3 + 0 = 50.
+  assert.equal(at50.score, 50);
+  assert.equal(at50.classification, "ELEVATED");
+
+  const at75 = buildRiskProfile(input({
+    primaryReserveUsd: null, // 15
+    volume24hUsd: 5_000, // 10
+    volumeToLiquidity: 6, // 12 (thin: poolCount 2)
+    volatilityPct: 20, // 12
+    poolAgeDays: 3, // 10
+    poolCount: 2, baseTokenPoolCount: 1,
+    volumeCv: 1.5, // 10
+    largestImpactPct: 1.5 // 6
+  }));
+  // 15 + 12 + 10 + 12 + 10 + 10 + 6 + 0 = 75.
+  assert.equal(at75.score, 75);
+  assert.equal(at75.classification, "SEVERE");
+});
+
 test("RISK: execution-cost bands follow the largest available impact", () => {
   assert.equal(buildRiskProfile(input({ largestImpactPct: 6 })).factors.find(f => f.id === "execution-cost")!.points, 16);
   assert.equal(buildRiskProfile(input({ largestImpactPct: 3 })).factors.find(f => f.id === "execution-cost")!.points, 11);

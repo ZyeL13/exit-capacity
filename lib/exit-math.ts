@@ -282,7 +282,10 @@ export function applyStress(args: {
       if (!usable(volatilityPct) || volatilityPct < 0) {
         return { baseline, stressed: unavailableStress(scenario, "Daily volatility is unavailable (fewer than 3 OHLCV bars), so the volatility stress cannot be computed.") };
       }
-      return { baseline, stressed: finish(baselineOutput * (1 - volatilityPct / 100), null) };
+      // Clamp at zero: a daily volatility above 100% (possible for
+      // memecoins) would otherwise produce a negative stressed output
+      // (round-2 audit L-NEW-1). A 1σ move cannot lose more than the sale.
+      return { baseline, stressed: finish(Math.max(0, baselineOutput * (1 - volatilityPct / 100)), null) };
     }
   }
 }
@@ -303,6 +306,15 @@ export function modelQuoteFn(spotPriceUsd: number, reserveUsd: number): (sellUsd
  * the caps, plus the smallest size known to violate one (`upperBoundUsd`).
  * Returns `available: false` when the quote function cannot answer, or
  * when even the smallest size breaks a cap.
+ *
+ * Honesty note (round-2 audit M-NEW-1): when `quote` and
+ * `expectedExecutionPrice` come from the same model (the production
+ * wiring: `modelQuoteFn` + `modelEstimate`), slippage is identically 0
+ * on every probe, so the search reduces to the execution-cost cap and
+ * `bindingConstraint` can only be "execution-cost" or "max-size". The 1%
+ * slippage cap binds only when the quote function is independent of the
+ * expected price (e.g. a live Jupiter quote). Callers must not describe
+ * model-based capacity as verified against both caps.
  */
 export function findExitCapacity(args: {
   quote: (sellUsd: number) => CapacityQuote;

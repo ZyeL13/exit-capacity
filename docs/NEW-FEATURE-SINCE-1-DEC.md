@@ -116,10 +116,11 @@ hiding the shared base:
 
 - [x] `npm run typecheck` green in this repo (10 Dec 2026, evening WIB;
       re-run green after the differentiation pass below)
-- [x] `npm test` green in this repo: 89/89 (10 Dec 2026, after the
+- [x] `npm test` green in this repo: 92/92 (10 Dec 2026, after the
       differentiation pass — was 142/142 before it; the 53 removed tests
       all covered watch / monitor / alert / snapshot / interpretation
-      behavior, listed in "What was removed" above)
+      behavior, listed in "What was removed" above; 3 more tests added
+      by the round-2 audit fixes below, 89 → 92)
 - [x] `npm run build` green in this repo (10 Dec 2026, evening WIB;
       re-run after the search-path fix below; re-run again after the
       differentiation pass — routes are now only `/`, `/api/inspect`,
@@ -158,3 +159,46 @@ hiding the shared base:
       $1,003.02, $10,000 → $10,025.06 (above-spot indicative quotes, as
       in the Phase 2 run). Extra-size quote via mint cache: Fartcoin
       $500 → $501.41 available. Search "Fartcoin" → 1 candidate.
+
+## Round-2 audit fixes (10 Dec 2026, ~21:00 WIB)
+
+Independent audit `exit-capacity-v0.1.0-audit-2026-12-10-round2_1_b38n.md`
+(verdict REJECT) was right about its headline, and wrong about nothing
+material. What it found, verified independently before fixing:
+
+- **The remote tree did not match the local tree.** The differentiation
+  pass deleted the monitoring files locally, but the GitHub snapshot
+  push is ADDITIVE — it writes the paths in the manifest and never
+  deletes paths absent from it. So the remote at `604e010` still held
+  all 21 deleted files (watch/interpret routes, supabase stack,
+  `vercel.json`, schema, deleted tests) and did not compile, while this
+  repo's local tree was green. Fixed by deleting the 21 orphaned paths
+  from the remote tree directly via the Git Data API (commit
+  `e7e4fba`): remote tree now 47 blobs, 0 orphans, matching the local
+  tree. Lesson recorded: every snapshot push must be followed by a
+  remote-tree check (`remote-tree.py list`); a matching head SHA alone
+  does not prove the tree matches.
+- **H2 (interpret cache key) dies with the route deletion:**
+  `/api/interpret` and `lib/interpret.ts` no longer exist anywhere.
+- **M-NEW-1 (slippage tautology):** the capacity claim is corrected
+  everywhere it appeared — model-based capacity is verified against
+  the 2% model execution-cost cap only; the 1% slippage cap binds only
+  with an independent live quote. Pinned by a test asserting
+  model-vs-model capacity never binds on slippage.
+- **M-NEW-2 (unknown execution cost scored as safest):**
+  `lib/inspection.ts` now passes `largestImpactPct: null` when no size
+  could be quoted or modelled, so the risk profile scores its 10-point
+  unknown branch (all-missing token: 54 ELEVATED, not 44 MODERATE).
+- **L-NEW-1:** volatility stress output is clamped at zero, so a >100%
+  daily volatility cannot produce a negative stressed output.
+- **Live re-test by yè, independent of the builder** (10 Dec ~21:01 WIB,
+  local production server, Analyst key via server env only): wSOL
+  OBSERVE, spot $59.98, reserve $14.53M, risk 11 LOW, capacity $10,000;
+  Fartcoin OBSERVE, spot $0.05838, reserve $3.66M, risk 20 LOW,
+  capacity $10,000, Jupiter quotes $100 → 100.12 USDC, $1,000 →
+  1,001.57 USDC; search "Fartcoin" → 1 candidate; removed routes all
+  404 live (`GET /api/watch`, `GET /api/watch/cron`,
+  `POST /api/interpret`).
+- Still open from round 1 (recorded, not blocking): F1 spoofable
+  rate-limit IP, F8 no security headers, F6 pool page-size bound, F11
+  base-URL override disclosure, L1 negative provider values.

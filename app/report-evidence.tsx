@@ -141,13 +141,13 @@ export function EstimateVsQuoteTable({ report, extraQuotes, selectedSize, onSele
   </>;
 }
 
-/** Model-based exit capacity under the 2% cost / 1% slippage caps. */
+/** Model-based exit capacity, verified against the 2% model execution-cost cap. The 1% slippage cap binds only when the quote is independent of the model (a live quote); with the model as its own reference, slippage is identically 0 and capacity is cost-bound. Per-size slippage vs the model is shown in the table above. */
 export function CapacityPanel({ report }: { report: InspectionReport }) {
   const capacity = report.exitCapacity;
   if (!capacity.available) return <p className="source-note">EXIT CAPACITY: unavailable — {capacity.reason}</p>;
   return <div className="capacity-panel">
     <h4>EXIT CAPACITY</h4>
-    <p>Largest size verified within 2% execution cost and 1% slippage: <strong>${capacity.capacityUsd?.toLocaleString("en-US")}</strong>
+    <p>Largest size verified within 2% model execution cost: <strong>${capacity.capacityUsd?.toLocaleString("en-US")}</strong>
       {capacity.upperBoundUsd !== null ? <> · first size known to break a cap: ${capacity.upperBoundUsd.toLocaleString("en-US")}</> : null}
       {` · binding: ${capacity.bindingConstraint} · ${capacity.probes} probes`}</p>
     <p className="source-note">Model-based capacity from the reserve-curve proxy, not a live quote. The binary search verifies whole-dollar sizes; the true boundary sits between the verified size and the first violating size.</p>

@@ -66,13 +66,18 @@ export async function inspect(address: string, signal: AbortSignal): Promise<Ins
       spotPriceUsd: spot ?? 0,
       method: "reserve-curve-proxy"
     });
-    const largestImpact = Math.max(
-      0,
+    const impactValues = [
       ...exitQuotes.filter(quote => quote.status === "available" && quote.priceImpactVsSpotPct !== null)
         .map(quote => Math.abs(quote.priceImpactVsSpotPct!)),
       ...modelEstimates.filter(estimate => estimate.available && estimate.modelImpactPct !== null)
         .map(estimate => estimate.modelImpactPct!)
-    );
+    ];
+    // No quote and no model estimate means execution cost is UNKNOWN, not
+    // zero: passing null scores the risk profile's unknown-execution-cost
+    // branch (10 points). Math.max(0, ...[]) would have returned 0 and
+    // scored the safest band for an exit that was never quoted or modelled
+    // (round-2 audit M-NEW-2).
+    const largestImpact = impactValues.length === 0 ? null : Math.max(...impactValues);
     const poolAgeMs = primary?.createdAt ? Date.parse(inspectedAt) - Date.parse(primary.createdAt) : null;
     const riskProfile = buildRiskProfile({
       primaryReserveUsd: reserve,
