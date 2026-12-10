@@ -1,5 +1,3 @@
-// Bootstrap Next's Node runtime before any server route imports, as in the other lifecycle tests.
-import { afterFixture } from "./after-fixture";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -9,16 +7,14 @@ import { POST as inspectPost } from "../app/api/inspect/route";
 import { buildAssessment } from "../lib/analyzer";
 import { withBudget } from "../lib/budget";
 import { InspectionTimeoutError, ServiceError } from "../lib/errors";
-import { cacheInspection, inspect } from "../lib/inspection";
+import { inspect } from "../lib/inspection";
 import { getExitQuotes, USDC_MINT } from "../lib/jupiter";
 import { chargeRequest, RateLimitError } from "../lib/limits";
-import { compareSnapshots, snapshotPoint } from "../lib/monitor";
 import type { InspectionReport } from "../lib/types";
-import { watchStore } from "../lib/watch-store";
 import { evidence, inspection } from "./fixtures";
 
 const originalFetch = globalThis.fetch;
-const keys = ["COINGECKO_API_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"] as const;
+const keys = ["COINGECKO_API_KEY"] as const;
 const originalEnv = keys.map(key => process.env[key]);
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -56,60 +52,25 @@ test("PHASE5: eleven offline HTTP requests charge invalid bodies and return Retr
   }
 });
 
-test("PHASE5: cache replay preserves the whole report, skips writes, expires at 60s, and serves monitor coverage", async t => {
+test("PHASE5: cache replay preserves the whole report, skips reads, and expires at 60s", async t => {
   process.env.COINGECKO_API_KEY = "dummy";
-  process.env.SUPABASE_URL = "https://phase5-cache.invalid";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "placeholder";
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  let reads = 0; let writes = 0;
-  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0]) => {
     const url = new URL(String(input));
-    if (url.hostname === "phase5-cache.invalid") {
-      assert.equal(init?.method, "POST"); writes++;
-      return new Response(null, { status: 201 });
-    }
     reads++;
     return Response.json(url.pathname.endsWith("/pools") ? { data: [] }
       : { data: { attributes: { name: "Offline cache fixture", symbol: "CACHE", market_cap_usd: "32203538.88" } } });
   });
   const mint = "a".repeat(32);
-  const lifecycle = afterFixture();
-  const expiredLifecycle = afterFixture();
-  try {
-    const fresh = await lifecycle.run(() => withBudget(signal => inspect(mint, signal)));
-    const cached = await withBudget(signal => inspect(mint, signal));
-    assert.deepEqual(cached, { ...fresh, cache: { ...fresh.cache, hit: true }, snapshotStorage: {
-      status: "skipped", reason: "60-second mint cache hit. No new snapshot was inserted."
-    } });
-    const monitor = await withBudget(signal => inspect(mint, signal, { monitor: true }));
-    assert.deepEqual(monitor, cached);
-    assert.equal(monitor.exitQuotes.length, 3);
-    assert.equal(reads, 3); assert.equal(writes, 0); assert.equal(lifecycle.pendingTasks(), 1);
-    now += 60_000;
-    // A later HTTP request has a separate after() context; callbacks in one context share waitUntil.
-    const expired = await expiredLifecycle.run(() => withBudget(signal => inspect(mint, signal)));
-    assert.equal(expired.cache.hit, false); assert.equal(reads, 6);
-    assert.equal(lifecycle.pendingTasks(), 1); assert.equal(expiredLifecycle.pendingTasks(), 1);
-  } finally { await Promise.all([lifecycle.close(), expiredLifecycle.close()]); }
-  assert.equal(writes, 2);
-});
-
-test("PHASE5: a committed monitor-only cache cannot replace a full three-size inspection", async t => {
-  process.env.COINGECKO_API_KEY = "dummy";
-  delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  t.mock.method(console, "error", () => {});
-  const mint = "b".repeat(32);
-  const monitor = inspection(evidence(120_000, "2026-12-08T12:00:00.000Z", mint));
-  cacheInspection(monitor);
-  assert.equal((await withBudget(signal => inspect(mint, signal, { monitor: true }))).cache.hit, true);
-  let reads = 0;
-  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0]) => {
-    reads++;
-    return Response.json(new URL(String(input)).pathname.endsWith("/pools") ? { data: [] } : { data: { attributes: {} } });
-  });
-  const full = await withBudget(signal => inspect(mint, signal));
-  assert.equal(full.cache.hit, false); assert.equal(full.exitQuotes.length, 3); assert.equal(reads, 3);
+  const fresh = await withBudget(signal => inspect(mint, signal));
+  const cached = await withBudget(signal => inspect(mint, signal));
+  assert.deepEqual(cached, { ...fresh, cache: { ...fresh.cache, hit: true } });
+  assert.equal(reads, 3);
+  now += 60_000;
+  const expired = await withBudget(signal => inspect(mint, signal));
+  assert.equal(expired.cache.hit, false); assert.equal(reads, 6);
 });
 
 test("PHASE5: parent deadline cancels a paced quote sequence and the queue accepts the next request", async t => {
@@ -127,38 +88,6 @@ test("PHASE5: parent deadline cancels a paced quote sequence and the queue accep
   now += 2_101;
   const [quote] = await getExitQuotes(evidence(), undefined, [1_000]);
   assert.equal(quote.status, "available"); assert.equal(requests, 2);
-});
-
-test("PHASE5: actual local store enforces two slots, exact 60s gate, two-point history and 50 retained alerts", async t => {
-  delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  t.mock.method(globalThis, "fetch", async () => { throw new Error("Local store must not fetch."); });
-  let now = Date.now();
-  t.mock.method(Date, "now", () => now);
-  const store = watchStore();
-  assert.equal(store.mode, "local fallback");
-  const mint = "c".repeat(32);
-  await store.add(mint); await store.add(mint); await store.add("d".repeat(32));
-  assert.equal((await store.list()).length, 2);
-  await assert.rejects(store.add("e".repeat(32)), error => error instanceof ServiceError && error.status === 409);
-  assert.equal(await store.claimCheck(), true);
-  now += 59_999; assert.equal(await store.claimCheck(), false);
-  now += 1; assert.equal(await store.claimCheck(), true);
-  const start = Date.parse("2026-12-08T12:00:00.000Z");
-  let previous = evidence(120_000, new Date(start).toISOString(), mint);
-  await store.commit(mint, previous, null, [], previous.inspectedAt);
-  const allIds: string[] = [];
-  for (let i = 1; i <= 51; i++) {
-    const current = evidence(previous.metrics.primaryLiquidityUsd! * 0.7, new Date(start + i * 60_000).toISOString(), mint);
-    const alerts = compareSnapshots(snapshotPoint(previous), snapshotPoint(current)).alerts;
-    allIds.push(...alerts.map(alert => alert.id));
-    await store.commit(mint, current, previous.inspectedAt, alerts, current.inspectedAt);
-    previous = current;
-  }
-  const retained = await store.alerts();
-  assert.ok(allIds.length > 50); assert.equal(retained.length, 50);
-  assert.equal(retained.some(alert => alert.id === allIds[0]), false);
-  assert.ok(retained.some(alert => alert.id === allIds.at(-1)));
-  assert.equal((await store.history(mint)).length, 2);
 });
 
 type Rendered = { home: string; dossier: string; quotes: string; assessment: string };
@@ -202,7 +131,6 @@ test("PHASE5: status, quote health, evidence, limitations and next action remain
     assert.ok(summary.includes(state === "elevated" ? "2 of 3 exit sizes quoted" : "All three exit sizes quoted"));
     if (state === "elevated") assert.match(summary, /Rate-limited: Controlled HTTP 429/);
     assert.match(assessment, /Assessment rules, observations &amp; limitations/);
-    assert.match(assessment, /WATCH THIS MINT/);
-    assert.deepEqual([...home.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]), ["inspect", "stress-test", "assessment", "monitor", "alert"]);
+    assert.deepEqual([...home.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]), ["find", "size-exit", "stress", "risk"]);
   }
 });

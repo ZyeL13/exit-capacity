@@ -4,14 +4,11 @@ import { buildAssessment } from "../lib/analyzer";
 import { inspectToken } from "../lib/coingecko";
 import { getExitQuotes, sellAmountInBaseUnits, USDC_MINT } from "../lib/jupiter";
 import { parseTokenInfo } from "../lib/token-info";
-import { storeSnapshot } from "../lib/supabase";
-import type { InspectionData, InspectionEvidence } from "../lib/types";
+import type { InspectionData } from "../lib/types";
 
 const MINT = "So11111111111111111111111111111111111111112";
 const originalFetch = globalThis.fetch;
 const originalEnv = {
-  SUPABASE_URL: process.env.SUPABASE_URL,
-  SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
   COINGECKO_API_KEY: process.env.COINGECKO_API_KEY
 };
 afterEach(() => {
@@ -32,11 +29,6 @@ function data(reserve = 14_320_000, ratio = 5.59, pools = 20): InspectionData {
     pools: Array.from({ length: pools }, (_, i) => ({ address: `pool-${i}`, name: "SOL / USDC", dex: "Orca", liquidityUsd: reserve, volume24hUsd: reserve * ratio, priceUsd: 100, transactions24h: 10, isBaseTokenPool: true, createdAt: "2024-10-18T06:09:47Z" })),
     metrics: { poolCount: pools, baseTokenPoolCount: pools, primaryLiquidityUsd: reserve, primaryVolume24hUsd: reserve * ratio, volumeToLiquidity: ratio, primaryIsBaseTokenPool: true, tokenTotalReserveUsd: reserve, tokenTotalVolume24hUsd: reserve * ratio }
   };
-}
-
-function report(): InspectionEvidence {
-  const raw = data();
-  return { ...raw, marketCapTier: "unknown", assessment: buildAssessment(raw), exitQuotes: [], source: "test fixture", inspectedAt: "2026-12-08T10:35:00Z" };
 }
 
 test("wSOL reference: 5.59x, $14.32M, 20 pools changes from legacy ELEVATED to OBSERVE with a reason", () => {
@@ -170,51 +162,4 @@ test("unavailable /info fails soft while market evidence and unknown decimals su
   assert.equal(result.tokenInfo.available, false);
   assert.equal(result.token.decimals, null);
   assert.match(result.tokenInfo.limitations.join(" "), /rate limit/);
-});
-
-test("snapshot storage skips missing environment without making a request", async () => {
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  globalThis.fetch = async () => { throw new Error("must not fetch"); };
-  const result = await storeSnapshot(report());
-  assert.equal(result.status, "skipped");
-  assert.match(result.reason, /Service configuration error/);
-  assert.doesNotMatch(result.reason, /SUPABASE/);
-});
-
-test("snapshot writes exactly one schema-matching row with full evidence, entirely server-side", async () => {
-  process.env.SUPABASE_URL = "https://snapshot-fixture.invalid";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "placeholder-not-a-real-service-role-key";
-  const evidence = report();
-  let writes = 0;
-  globalThis.fetch = async (input, init) => {
-    writes++;
-    assert.equal(String(input), "https://snapshot-fixture.invalid/rest/v1/token_snapshots");
-    assert.equal(init?.method, "POST");
-    const headers = new Headers(init?.headers);
-    assert.equal(headers.get("content-profile"), "public");
-    assert.equal(headers.get("apikey"), process.env.SUPABASE_SERVICE_ROLE_KEY);
-    const row = JSON.parse(String(init?.body));
-    assert.deepEqual(Object.keys(row).sort(), ["assessment_status", "evidence", "inspected_at", "pool_count", "primary_liquidity_usd", "primary_volume_24h_usd", "token_address", "token_name", "token_symbol"].sort());
-    assert.deepEqual(row.evidence, evidence);
-    assert.equal(row.inspected_at, evidence.inspectedAt);
-    assert.equal(row.token_address, MINT);
-    return new Response(null, { status: 201 });
-  };
-  assert.equal((await storeSnapshot(evidence)).status, "stored");
-  assert.equal(writes, 1);
-});
-
-test("snapshot rejection and network failure fail soft without reflecting an echoed credential", async () => {
-  process.env.SUPABASE_URL = "https://snapshot-fixture.invalid";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "placeholder-secret-must-not-be-reflected";
-  globalThis.fetch = async () => Response.json({ code: "42501", message: process.env.SUPABASE_SERVICE_ROLE_KEY }, { status: 403 });
-  const rejected = await storeSnapshot(report());
-  assert.equal(rejected.status, "failed");
-  assert.match(rejected.reason, /permission denied or row-level security/);
-  assert.equal(JSON.stringify(rejected).includes(process.env.SUPABASE_SERVICE_ROLE_KEY!), false);
-  globalThis.fetch = async () => { throw new Error(process.env.SUPABASE_SERVICE_ROLE_KEY); };
-  const failed = await storeSnapshot(report());
-  assert.equal(failed.status, "failed");
-  assert.equal(JSON.stringify(failed).includes(process.env.SUPABASE_SERVICE_ROLE_KEY!), false);
 });

@@ -4,7 +4,6 @@ import { startTokenInspection, fetchPoolOhlcv, MARKET_SOURCE } from "@/lib/coing
 import { getExitQuotes, withReserveContext } from "@/lib/jupiter";
 import { acquireColdSlot, CACHE_MS } from "@/lib/limits";
 import { marketCapTier } from "@/lib/market-cap";
-import { queueSnapshot } from "@/lib/snapshot";
 import { EXIT_SIZES, dailyVolatilityPct, findExitCapacity, modelEstimate, modelQuoteFn, volumeCoefficientOfVariation } from "@/lib/exit-math";
 import { buildRiskProfile } from "@/lib/risk-profile";
 import type { InspectionReport, OhlcvEvidence } from "@/lib/types";
@@ -20,28 +19,24 @@ export function cachedReport(address: string): InspectionReport | null {
   return hit.report;
 }
 
-export async function inspect(address: string, signal: AbortSignal, options: { monitor?: boolean; slotHeld?: boolean } = {}): Promise<InspectionReport> {
+export async function inspect(address: string, signal: AbortSignal): Promise<InspectionReport> {
   signal.throwIfAborted();
   const now = Date.now();
   for (const [mint, value] of cache) if (value.expires <= now) cache.delete(mint);
   const hit = cache.get(address);
-  if (hit && (hit.full || options.monitor)) return {
-    ...hit.report, cache: { ...hit.report.cache, hit: true },
-    snapshotStorage: { status: "skipped", reason: "60-second mint cache hit. No new snapshot was inserted." }
-  };
-  const release = options.slotHeld ? () => {} : acquireColdSlot(signal);
+  if (hit) return { ...hit.report, cache: { ...hit.report.cache, hit: true } };
+  const release = acquireColdSlot(signal);
   try {
     const pending = startTokenInspection(address, signal);
-    const quotesPromise = pending.token.then(token => getExitQuotes({ token }, signal, options.monitor ? [1_000] : undefined));
+    const quotesPromise = pending.token.then(token => getExitQuotes({ token }, signal));
     // The data leg is awaited first; if it rejects (abort/timeout), the
     // quotes leg must already have a handler or its rejection is unhandled.
     quotesPromise.catch(() => {});
     const raw = await pending.data;
     // Daily OHLCV for the primary pool feeds volatility and consistency.
-    // It is optional evidence: a failed fetch never fails the inspection,
-    // and monitor checks skip it (they only need status and the $1,000 quote).
+    // It is optional evidence: a failed fetch never fails the inspection.
     const primary = raw.pools.find(pool => pool.isBaseTokenPool) ?? raw.pools[0] ?? null;
-    const ohlcvPromise: Promise<OhlcvEvidence | null> = !options.monitor && primary
+    const ohlcvPromise: Promise<OhlcvEvidence | null> = primary
       ? fetchPoolOhlcv(primary.address, signal).then(
         fetched => {
           const volatility = dailyVolatilityPct(fetched.bars);
@@ -103,16 +98,10 @@ export async function inspect(address: string, signal: AbortSignal, options: { m
       exitCapacity,
       riskProfile,
       ohlcv,
-      // Replaced immediately below; queueSnapshot needs the finished report.
-      snapshotStorage: { status: "skipped", reason: "Snapshot storage pending." },
       cache: { hit: false, expiresAt: new Date(expires).toISOString() }
     };
-    report.snapshotStorage = options.monitor
-      ? { status: "skipped", reason: "Watch check commits the snapshot and alerts together." }
-      : queueSnapshot(report);
     signal.throwIfAborted();
-    // A monitor result must not become a cache hit before its atomic commit.
-    if (!options.monitor) cacheInspection(report, true);
+    cacheInspection(report, true);
     return report;
   } finally { release(); }
 }

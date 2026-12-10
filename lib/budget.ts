@@ -2,7 +2,7 @@ import { InspectionTimeoutError } from "@/lib/errors";
 
 export const INSPECT_BUDGET_MS = 9_000;
 
-/** Bounds awaited work: parsing, quote queues, reads, and synchronous watch commits. */
+/** Bounds awaited work: parsing, quote queues, and provider reads. */
 export async function withBudget<T>(work: (signal: AbortSignal) => Promise<T>, milliseconds = INSPECT_BUDGET_MS): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout>;

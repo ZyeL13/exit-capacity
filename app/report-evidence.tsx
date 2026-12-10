@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
-import { Database, Fingerprint, Radar } from "lucide-react";
-import { interpretationInput, requestInterpretation, type InterpretResult } from "@/lib/interpretation";
+import React, { useId, useRef, useState } from "react";
+import { Database, Fingerprint } from "lucide-react";
 import { MARKET_CAP_GROUPING_NOTE, MARKET_CAP_TIERS } from "@/lib/market-cap";
 import { authorityLabel, money, short, spotDifference, time } from "@/lib/presentation";
 import { applyStress, compareSize, EXIT_SIZES, STRESS_SCENARIOS, type StressScenarioId } from "@/lib/exit-math";
-import type { ExitQuote, InspectionReport, SnapshotComparison } from "@/lib/types";
+import type { ExitQuote, InspectionReport } from "@/lib/types";
 
 const reportTabs = [
   { id: "overview", label: "OVERVIEW" },
@@ -84,7 +83,7 @@ export function InspectionDossier({ report }: { report: InspectionReport }) {
       <ol className="numbered-observations">{report.tokenInfo.limitations.map((note, i) => <li key={i}>{note}</li>)}</ol>
     </div>
 
-    <p className={`storage-status ${report.snapshotStorage.status}`}>SNAPSHOT: {report.snapshotStorage.status.toUpperCase()} · {report.snapshotStorage.reason}</p>
+    <p className="source-note">One point-in-time inspection. Nothing is stored between inspections; re-inspect for a fresh observation.</p>
   </div>;
 }
 
@@ -198,41 +197,19 @@ export function RiskProfilePanel({ report }: { report: InspectionReport }) {
   </article>;
 }
 
-export function AssessmentPanel({ report, comparison, watchBusy, onWatch }: { report: InspectionReport; comparison: SnapshotComparison | null | undefined; watchBusy: boolean; onWatch: () => void }) {
+export function AssessmentPanel({ report }: { report: InspectionReport }) {
   return <article className={`assessment-panel ${report.assessment.status === "ELEVATED ATTENTION" ? "attention" : ""}`}>
     <Status value={report.assessment.status}/>
     <p className="source-note assessment-scope">Status uses reserve, turnover and authority rules. Read QUOTE HEALTH for each exit size.</p>
     <div className="assessment-summary">
-      <h3 className="assessment-headline">{comparison?.alerts[0]?.headline ?? report.assessment.headline}</h3>
+      <h3 className="assessment-headline">{report.assessment.headline}</h3>
       <section className="quote-health" aria-label="Quote health">
         <h4>QUOTE HEALTH</h4><p className="quote-health-headline">{report.assessment.quoteHealth.headline}</p>
         <ul>{report.assessment.quoteHealth.details.map((item, i) => <li key={i}>{item}</li>)}</ul>
         <p className="source-note">Indicative quotes at this observation. A difference vs CoinGecko spot can include fees, routing, timing, or stale prices.</p>
       </section>
     </div>
-    <div className="assessment-columns"><div><h4>Evidence detected</h4><ul>{[...report.assessment.evidenceDetected, ...(comparison?.alerts.flatMap(alert => alert.evidence) ?? [])].map((item, i) => <li key={i}>{item}</li>)}</ul></div><div className="interpretation"><h4>Interpretation</h4><p>{comparison?.alerts[0]?.interpretation ?? report.assessment.interpretation}</p><small>Transparent, uncalibrated heuristics. OBSERVE is a point-in-time label, not a sellability guarantee.</small></div></div><AgentInterpretationPanel report={report}/><details><summary>Assessment rules, observations & limitations</summary><p className="source-note">Attention: reserve &lt; $10,000; turnover &gt; 5× with reserve &lt; $100,000 or ≤2 returned pools; live mint/freeze authority; positive honeypot flag. No pools or missing primary reserve → INSUFFICIENT DATA.</p><ol className="numbered-observations">{report.assessment.observations.map((item, i) => <li key={i}>{item}</li>)}</ol><div className="limitations">{report.assessment.limitations.map((item, i) => <p key={i}>{item}</p>)}</div></details><button className="secondary-button" disabled={watchBusy} onClick={onWatch}>WATCH THIS MINT <Radar size={14}/></button></article>;
-}
-
-export function AgentInterpretationView({ result }: { result: InterpretResult | null }) {
-  return <section className="agent-interpretation interpretation" aria-label="Agent interpretation">
-    <h4>AGENT INTERPRETATION</h4>
-    {result === null
-      ? <p className="agent-interpretation-loading">Agent is synthesizing…</p>
-      : <><p>{result.text}</p><small className="source-note">{result.source === "ai" ? "AI-generated synthesis of the deterministic evidence above. It does not change the status." : "Deterministic interpretation."}</small></>}
-  </section>;
-}
-
-/** Lazy synthesis: fires only after the report renders, never delays it. */
-export function AgentInterpretationPanel({ report }: { report: InspectionReport }) {
-  const [result, setResult] = useState<InterpretResult | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    let live = true;
-    setResult(null);
-    void requestInterpretation(interpretationInput(report), controller.signal).then(value => { if (live) setResult(value); });
-    return () => { live = false; controller.abort(); };
-  }, [report]);
-  return <AgentInterpretationView result={result}/>;
+    <div className="assessment-columns"><div><h4>Evidence detected</h4><ul>{report.assessment.evidenceDetected.map((item, i) => <li key={i}>{item}</li>)}</ul></div><div className="interpretation"><h4>Interpretation</h4><p>{report.assessment.interpretation}</p><small>Transparent, uncalibrated heuristics. OBSERVE is a point-in-time label, not a sellability guarantee.</small></div></div><details><summary>Assessment rules, observations & limitations</summary><p className="source-note">Attention: reserve &lt; $10,000; turnover &gt; 5× with reserve &lt; $100,000 or ≤2 returned pools; live mint/freeze authority; positive honeypot flag. No pools or missing primary reserve → INSUFFICIENT DATA.</p><ol className="numbered-observations">{report.assessment.observations.map((item, i) => <li key={i}>{item}</li>)}</ol><div className="limitations">{report.assessment.limitations.map((item, i) => <p key={i}>{item}</p>)}</div></details></article>;
 }
 
 function Fact({ label, value }: { label: string; value: string }) { return <div><dt>{label}</dt><dd>{value}</dd></div>; }

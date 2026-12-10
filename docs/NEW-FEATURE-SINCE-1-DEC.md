@@ -45,9 +45,41 @@ itself is prior work and is not claimed as new.
 
 CoinGecko Pro Onchain client (token / pools / `/info`), Jupiter v2 `/order`
 quote-only client with the 0.5 RPS queue, deterministic OBSERVE / ELEVATED
-ATTENTION assessment, Supabase snapshots, watchlist/monitoring, bounded LLM
-interpretation panel, retro terminal UI. These are the base the new feature
+ATTENTION assessment, retro terminal UI. These are the base the new feature
 builds on.
+
+## What was removed (differentiation pass, 10 Dec 2026)
+
+The seed was a monitoring agent: it watched mints over time and alerted on
+deterioration. This entry is a trading decision tool: one inspection, seven
+exit sizes, stress, risk — then the decision is the trader's. The
+monitoring-agent identity was removed so a judge opening this repo sees a
+Trading-track tool, not the AI Agents entry with extras:
+
+- **Watchlist / monitoring / alerts** — removed entirely: `/api/watch`,
+  `/api/watch/check`, `/api/watch/cron`, `lib/monitor.ts`, `lib/watch.ts`,
+  `lib/watch-store.ts`, the MONITOR and ALERT page sections, the daily
+  Vercel Cron (`vercel.json`), and the watch tables in `supabase/schema.sql`.
+- **Agent interpretation panel** — removed entirely: `/api/interpret`,
+  `lib/interpret.ts`, `lib/interpretation.ts`, and the AGENT INTERPRETATION
+  panel (including its DeepSeek synthesis). The deterministic
+  point-in-time interpretation text inside the assessment stays: it is
+  fixed wording from the evidence, not an agent.
+- **Snapshot storage** — removed entirely: `lib/snapshot.ts`,
+  `lib/supabase.ts`, the `token_snapshots` table, and the
+  `snapshotStorage` field on the report. The engine never used stored
+  history; inspections are point-in-time and the only persistence left is
+  the 60-second in-memory mint cache that `/api/quotes` needs to size
+  extra exit sizes.
+- **Homepage re-framed** around the trader's flow — FIND → SIZE THE EXIT →
+  STRESS → RISK — with the exit simulator as the hero instead of the
+  forensic dossier. The deterministic status, quote health, evidence, and
+  risk profile stay; they are what the trader reads before entering.
+- The monitoring-agent tests went with the code: the suite went from
+  142 to 89 tests, and every removed test covered watch / monitor / alert /
+  snapshot / interpretation behavior. No trading test was removed; the
+  remaining 89 cover limits, budget, assessment, quotes, failure kinds,
+  cache, market-cap tiers, the engine, the risk profile, and rendering.
 
 ## Compliance
 
@@ -64,9 +96,11 @@ hiding the shared base:
 
 - This repository is seeded from **EXIT PROTOCOL**, the AI Agents track
   entry built 8–9 Dec 2026 and submitted 9 Dec 2026. The seed (base
-  client, Jupiter quote client, deterministic assessment, monitoring,
-  interpretation panel, retro terminal UI) is prior work and is not
-  claimed as new anywhere in this repo, its README, or its submission copy.
+  client, Jupiter quote client, deterministic assessment, retro terminal
+  UI) is prior work and is not claimed as new anywhere in this repo, its
+  README, or its submission copy. The seed's monitoring agent and
+  interpretation panel were removed in the differentiation pass (see
+  "What was removed" above) and are not claimed as new either.
 - What is new here — and only this — is the feature listed in
   "What is new in this repository" above: the isolated calculation
   engine, seven exit sizes with estimate-vs-quote comparison, liquidity
@@ -80,11 +114,16 @@ hiding the shared base:
 
 ## Verification status
 
-- [x] `npm run typecheck` green in this repo (10 Dec 2026, evening WIB)
-- [x] `npm test` green in this repo: 142/142 (seed 107 + engine 18 +
-      risk profile 8 + API contract 5 + UI render 4)
+- [x] `npm run typecheck` green in this repo (10 Dec 2026, evening WIB;
+      re-run green after the differentiation pass below)
+- [x] `npm test` green in this repo: 89/89 (10 Dec 2026, after the
+      differentiation pass — was 142/142 before it; the 53 removed tests
+      all covered watch / monitor / alert / snapshot / interpretation
+      behavior, listed in "What was removed" above)
 - [x] `npm run build` green in this repo (10 Dec 2026, evening WIB;
-      re-run after the search-path fix below)
+      re-run after the search-path fix below; re-run again after the
+      differentiation pass — routes are now only `/`, `/api/inspect`,
+      `/api/quotes`, `/api/search`)
 - [x] Live test on wSOL + one real long-tail token with real CoinGecko key
       (10 Dec 2026 ~19:2x WIB, local production server, Analyst key via
       server env only): wSOL OBSERVE, spot $60.0379, reserve $14.42M,
@@ -93,8 +132,9 @@ hiding the shared base:
       available. Live fix: search first 404'd — `searchPools` passed
       `/onchain/search/pools` to a helper that already prefixes the
       `/onchain` base; fixed to `/search/pools` and the API test now
-      asserts the exact path (no doubled prefix). Snapshots were
-      "skipped" in the live run (no Supabase vars in the test server).
+      asserts the exact path (no doubled prefix). (That run predates the
+      differentiation pass, when snapshot storage still existed; the
+      live run after the pass is recorded in the next bullet.)
 - [x] Independent reference calculations for 4 scenarios (engine vs
       hand-computed vs Jupiter quote), discrepancies explained: Fartcoin
       $1,000 model, Fartcoin $10,000 model vs Jupiter, wSOL $1,000 model
@@ -104,3 +144,17 @@ hiding the shared base:
       router aggregates all pools; its wSOL $1,000 quote ($996.92) sits
       $2.94 below the frictionless model — real routing/fees the proxy
       does not model. Both directions are expected and labelled.
+- [x] Live re-test after the differentiation pass (10 Dec 2026 ~19:5x WIB,
+      local production server, Analyst key via server env only):
+      removed routes all 404 (`GET /api/watch`, `POST /api/watch/check`,
+      `GET /api/watch/cron`, `POST /api/interpret`); homepage carries the
+      trader flow (FIND / SIZE THE EXIT / STRESS / RISK) with no watchlist
+      or alert copy; report has no `snapshotStorage` field. wSOL 6.52s
+      OBSERVE, spot $60.0379, reserve $14.46M, 20 pools, OHLCV 14 bars
+      (vol 5.68%), risk 14 LOW, capacity $10,000, quotes $100 → $99.94,
+      $1,000 → $999.14, $10,000 → $9,992.08. Fartcoin 6.22s OBSERVE, spot
+      $0.05833, reserve $3.66M, 20 pools, OHLCV 14 bars (vol 8.95%),
+      risk 20 LOW, capacity $10,000, quotes $100 → $100.29, $1,000 →
+      $1,003.02, $10,000 → $10,025.06 (above-spot indicative quotes, as
+      in the Phase 2 run). Extra-size quote via mint cache: Fartcoin
+      $500 → $501.41 available. Search "Fartcoin" → 1 candidate.

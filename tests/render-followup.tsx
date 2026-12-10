@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import Home from "../app/page";
 import { MintPresets } from "../app/mint-presets";
-import { AgentInterpretationView, AssessmentPanel, CapacityPanel, EstimateVsQuoteTable, ExitQuotes, InspectionDossier, RiskProfilePanel, StressPanel } from "../app/report-evidence";
+import { AssessmentPanel, CapacityPanel, EstimateVsQuoteTable, ExitQuotes, InspectionDossier, RiskProfilePanel, StressPanel } from "../app/report-evidence";
 import type { InspectionReport } from "../lib/types";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
@@ -23,12 +23,7 @@ process.stdout.write(JSON.stringify({
   home: renderToStaticMarkup(<Home/>),
   dossier: renderToStaticMarkup(<InspectionDossier report={report}/>),
   quotes: renderToStaticMarkup(<ExitQuotes report={report}/>),
-  assessment: renderToStaticMarkup(<AssessmentPanel report={report} comparison={null} watchBusy={false} onWatch={() => {}}/>),
-  agentInterpretation: {
-    loading: renderToStaticMarkup(<AgentInterpretationView result={null}/>),
-    ai: renderToStaticMarkup(<AgentInterpretationView result={{ text: "Synthesis fixture.", source: "ai" }}/>),
-    deterministic: renderToStaticMarkup(<AgentInterpretationView result={{ text: "Deterministic fixture.", source: "deterministic" }}/>)
-  },
+  assessment: renderToStaticMarkup(<AssessmentPanel report={report}/>),
   estimate: renderToStaticMarkup(<EstimateVsQuoteTable report={report} extraQuotes={{}} selectedSize={1000} onSelectSize={() => {}}/>),
   stress: renderToStaticMarkup(<><CapacityPanel report={report}/><StressPanel report={report} selectedSize={1000}/></>),
   risk: renderToStaticMarkup(<RiskProfilePanel report={report}/>)

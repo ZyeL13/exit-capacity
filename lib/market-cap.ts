@@ -1,4 +1,4 @@
-/** Presentation categories only; assessment and monitoring never use these tiers. */
+/** Presentation categories only; assessment never uses these tiers. */
 export const MARKET_CAP_TIERS = [
   "<$100K", "$100K–$500K", "$500K–$1M", "$1M–$5M", "$5M–$10M", "$10M–$50M", ">$50M"
 ] as const;

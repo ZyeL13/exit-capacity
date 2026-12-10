@@ -60,8 +60,6 @@ def main():
     save("provider-checks.json", probes)
 
     env = dict(os.environ)
-    for key in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
-        env.pop(key, None)
     env.update({
         "COINGECKO_BASE_URL": "https://api.geckoterminal.com/api/v2",
         "COINGECKO_API_KEY": "dummy",
@@ -86,7 +84,7 @@ def main():
             else:
                 raise RuntimeError("Dev server did not become ready")
 
-            results = {"startedAt": now(), "appKey": "dummy", "supabaseEnv": "absent", "tokens": {}}
+            results = {"startedAt": now(), "appKey": "dummy", "tokens": {}}
             for name, mint in TOKENS.items():
                 print(f"Live POST /api/inspect: {name}", flush=True)
                 request = urllib.request.Request(
@@ -100,7 +98,6 @@ def main():
                 save(f"live-{name}.json", report)
                 assert report["metrics"]["poolCount"] > 0
                 assert all(pool["dex"] != "Unknown DEX" for pool in report["pools"])
-                assert report["snapshotStorage"]["status"] == "skipped"
                 assert [q["sellUsd"] for q in report["exitQuotes"]] == [100, 1000, 10000]
                 if name == "wsol":
                     assert report["assessment"]["status"] == "OBSERVE"
@@ -117,7 +114,6 @@ def main():
                     "primaryPool": next((p for p in report["pools"] if p["isBaseTokenPool"]), report["pools"][0]),
                     "turnover": report["metrics"]["volumeToLiquidity"],
                     "exitQuotes": report["exitQuotes"],
-                    "snapshotStorage": report["snapshotStorage"],
                 }
                 save("live-results.json", results)
                 print(f"{name}: {report['assessment']['status']}, {report['metrics']['poolCount']} pools; "

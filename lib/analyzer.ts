@@ -91,7 +91,7 @@ export function buildAssessment(data: InspectionData, exitQuotes: ExitQuote[] = 
   }
   limitations.push("Only the first page of up to 20 pool records is inspected; returned pool counts are not a census of all Solana pools.");
   limitations.push("Jupiter quotes are indicative, time-sensitive USDC outputs, not executed trades. The comparison assumes 1 USDC = $1; its difference from CoinGecko spot can include fees, timing, routing, or stale prices as well as trade-size impact.");
-  limitations.push("This inspection describes one point in time. The watchlist compares stored snapshots for changes.");
+  limitations.push("This inspection describes one point in time. Re-inspect for a fresh observation; nothing is stored between inspections.");
   limitations.push("CoinGecko pool reserve and volume fields are provider-reported market data, not guaranteed executable depth.");
 
   const status = liquidity === null
@@ -139,6 +139,6 @@ function assessmentDetails(data: InspectionData, status: Assessment["status"], o
         : status === "ELEVATED ATTENTION" ? "Exit conditions require attention" : "No attention threshold detected",
     interpretation: status === "INSUFFICIENT DATA" ? "The available evidence cannot establish current exit conditions. Retry when pool reserve data is available."
       : status === "ELEVATED ATTENTION" ? "These specific conditions warrant closer inspection of liquidity and the quoted route before relying on an exit. This is a transparent heuristic, not a prediction."
-        : "The available evidence does not trigger the configured attention rules. OBSERVE does not guarantee sellability; monitor for changes between inspections."
+        : "The available evidence does not trigger the configured attention rules. OBSERVE does not guarantee sellability; re-inspect for a fresh observation before relying on an exit."
   };
 }

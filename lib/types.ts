@@ -142,13 +142,7 @@ export type InspectionEvidence = InspectionData & {
   inspectedAt: string;
 };
 
-export type SnapshotStorage = {
-  status: "queued" | "stored" | "skipped" | "failed";
-  reason: string;
-};
-
 export type InspectionReport = InspectionEvidence & {
-  snapshotStorage: SnapshotStorage;
   cache: { hit: boolean; expiresAt: string };
   /** Reserve-curve proxy estimates for all seven exit sizes (model only, never quotes). */
   modelEstimates: ModelEstimate[];
@@ -158,62 +152,4 @@ export type InspectionReport = InspectionEvidence & {
   riskProfile: RiskProfile;
   /** Daily OHLCV for the primary pool, or null when the fetch failed (fail-soft). */
   ohlcv: OhlcvEvidence | null;
-};
-
-export type SnapshotPoint = {
-  mint: string;
-  name: string;
-  symbol: string;
-  inspectedAt: string;
-  primaryPool: string | null;
-  poolAddresses: string[];
-  primaryReserveUsd: number | null;
-  status: Assessment["status"];
-  quote1000: "available" | "unavailable" | "not checked";
-  quoteReason: string | null;
-  /** Optional for historical stored alert points that predate typed failures. */
-  quoteFailureKind?: QuoteFailureKind | null;
-  assessmentEvidence: string[];
-};
-
-export type AlertRule = "RESERVE_DROP" | "STATUS_ELEVATED" | "PRIMARY_POOL_DISAPPEARED" | "QUOTE_UNAVAILABLE";
-export type WatchAlert = {
-  id: string;
-  mint: string;
-  rule: AlertRule;
-  headline: string;
-  evidence: string[];
-  interpretation: string;
-  previous: SnapshotPoint;
-  current: SnapshotPoint;
-  createdAt: string;
-};
-
-export type SnapshotComparison = {
-  previous: SnapshotPoint | null;
-  current: SnapshotPoint;
-  reserveChangePct: number | null;
-  samePool: boolean;
-  alerts: WatchAlert[];
-};
-
-export type WatchedToken = { mint: string; addedAt: string; active: boolean; lastCheckedAt: string | null };
-export type WatchItem = WatchedToken & {
-  latest: SnapshotPoint | null;
-  comparison: SnapshotComparison | null;
-  alertCount: number;
-};
-export type WatchList = {
-  mode: "supabase" | "local fallback";
-  notice: string;
-  tokens: WatchItem[];
-  alerts: WatchAlert[];
-  limit: number;
-};
-export type CheckResult = {
-  mode: WatchList["mode"];
-  notice: string;
-  checkedAt: string;
-  cached: boolean;
-  results: { mint: string; outcome: "checked" | "cached" | "failed"; comparison: SnapshotComparison | null; error?: string }[];
 };

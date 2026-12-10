@@ -33,12 +33,12 @@ test("PHASE51: long fact values stay whole and horizontally reachable in every F
     "compact facts, overview/notes evidence facts, and mobile pool-card facts must preserve full values with horizontal access");
 });
 
-test("PHASE51: both mint inputs stack across tablet widths and retain 44-character support", () => {
+test("PHASE51: the mint input stacks across tablet widths and retains 44-character support", () => {
   const { home } = render(inspection(evidence()));
 
-  // EXIT CAPACITY: the inspect input also accepts a name/symbol search (100 chars); the watch input stays mint-only at 44.
+  // EXIT CAPACITY: the inspect input accepts a mint (44 chars) or a name/symbol search (100 chars).
   assert.match(home, /id="mint"[^>]*maxLength="100"/);
-  assert.match(home, /id="watch-mint"[^>]*maxLength="44"/);
+  assert.doesNotMatch(home, /id="watch-mint"/);
   assert.match(css, /@media\(max-width:900px\)\{\.input-row\{flex-direction:column\}\}/,
     "the input and action must stack throughout the 601–900px band");
   assert.match(css, /\.input-row input\{font-size:clamp\(10px,1\.56vw,12px\)\}/,
@@ -70,7 +70,10 @@ test("PHASE51 sweep: long addresses remain in the rendered report and status is 
   assert.match(css, /\.report-panel:focus-visible\s*\{[^}]*outline:/);
   assert.match(assessment, /<span class="status-chip observe">OBSERVE<\/span>/);
   assert.match(css, /\.report-tabs button\[aria-selected=true\]\s*\{[^}]*border-bottom-color:[^}]*color:/);
-  assert.ok(pageSource.includes('<span className="address">{token.mint}</span>'));
-  assert.ok(pageSource.includes('<p className="address">{alert.current.symbol.slice(0, 100)} · {alert.mint}</p>'));
-  assert.match(css, /\.table-wrap,\.comparison-wrap\{overflow-x:auto\}/);
+  assert.ok(pageSource.includes('id="find"'));
+  assert.ok(pageSource.includes('id="size-exit"'));
+  assert.ok(pageSource.includes('id="stress"'));
+  assert.ok(pageSource.includes('id="risk"'));
+  assert.doesNotMatch(pageSource, /id="monitor"|id="alert"|\/api\/watch|WATCHLIST|WATCH THIS/);
+  assert.match(css, /\.table-wrap\{overflow-x:auto\}/);
 });
