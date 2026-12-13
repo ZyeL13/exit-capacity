@@ -66,7 +66,8 @@ test("PHASE51 sweep: long addresses remain in the rendered report and status is 
   assert.match(dossierSource, /event\.key === "Home"/);
   assert.match(dossierSource, /event\.key === "End"/);
   assert.match(dossierSource, /tabButtons\.current\[next\]\?\.focus\(\)/);
-  assert.match(css, /\.report-tabs\s*\{[^}]*position:\s*sticky;\s*top:\s*0/);
+  // Sticky offset clears the 68px sticky topbar (13 Dec 2026 redesign).
+  assert.match(css, /\.report-tabs\s*\{[^}]*position:\s*sticky;\s*top:\s*68px/);
   assert.match(css, /\.report-panel:focus-visible\s*\{[^}]*outline:/);
   assert.match(assessment, /<span class="status-chip observe">OBSERVE<\/span>/);
   assert.match(css, /\.report-tabs button\[aria-selected=true\]\s*\{[^}]*border-bottom-color:[^}]*color:/);

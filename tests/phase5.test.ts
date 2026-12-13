@@ -136,6 +136,7 @@ test("PHASE5: status, quote health, evidence, limitations and next action remain
     assert.ok(summary.includes(state === "elevated" ? "2 of 3 exit sizes quoted" : "All three exit sizes quoted"));
     if (state === "elevated") assert.match(summary, /Rate-limited: Controlled HTTP 429/);
     assert.match(assessment, /Assessment rules, observations &amp; limitations/);
-    assert.deepEqual([...home.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]), ["find", "size-exit", "stress", "risk"]);
+    // 13 Dec 2026 redesign: evidence demoted to its own fifth section.
+    assert.deepEqual([...home.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]), ["find", "size-exit", "stress", "risk", "evidence"]);
   }
 });

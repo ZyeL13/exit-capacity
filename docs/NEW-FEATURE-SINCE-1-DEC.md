@@ -290,3 +290,30 @@ are not in scope here: that code is already deleted everywhere.
   and counts distinct mints) and the L-NEW-1-adjacent `dailyVolatilityPct`
   chronological-bars assumption (safe on the live path, which sorts
   ascending in `fetchPoolOhlcv`).
+
+## Visual identity redesign (13 Dec 2026)
+
+The first EXIT CAPACITY build inherited EXIT PROTOCOL's visual identity
+unchanged (same palette hex values, topbar/brand shell, hero tagline,
+"FIELD CONSOLE" eyebrow) — the differentiation pass had removed the
+monitoring features and changed copy, but never redesigned the look.
+On 13 Dec 2026 the identity and layout were redesigned to be visibly a
+different product:
+
+- New identity: ink-navy base with electric-cyan accent and violet model
+  proxy (EXIT PROTOCOL is sage-green on near-black), sans display type
+  with mono numerals, rounded cards, a ladder-steps brand mark, and a
+  new headline ("How much can you actually sell?"). The shared tagline
+  and field-console eyebrow are gone; a test now guards against their
+  return.
+- Layout reorganized around the trading flow FIND → SIZE → STRESS →
+  RISK → EVIDENCE. The seven-size exit ladder (live Jupiter quote vs
+  reserve-curve model bars, capacity marker, beyond-capacity tags) is
+  the centerpiece; stress scenarios are cards; the risk profile is a
+  banded 0–100 gauge with factor bars; pool/holder/authority evidence
+  is demoted to a compact strip plus a supporting-evidence section at
+  the bottom.
+- No API, engine, or disclosure changed: same routes, same calculations,
+  same honesty labels (reserve is not executable depth, stress is a
+  labelled proxy, risk score is a documented heuristic, model capacity
+  verified against the 2% model cost cap only).

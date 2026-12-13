@@ -115,10 +115,13 @@ uiReport.assessment = buildAssessment(uiReport, uiReport.exitQuotes);
 const rendered = () => renderedCache ??= render(uiReport);
 let renderedCache: Rendered | undefined;
 
-test("FOLLOWUP: rendered page preserves four ordered trader steps and console eyebrow", () => {
+test("FOLLOWUP: rendered page preserves five ordered trader steps and the exit-sizing identity", () => {
   const { home } = rendered();
-  assert.deepEqual([...home.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]), ["find", "size-exit", "stress", "risk"]);
-  for (const label of ["FIELD CONSOLE BUILD 0.1.0", "FIND", "SIZE THE EXIT", "STRESS", "RISK", "Jupiter"]) assert.ok(home.includes(label), label);
+  // 13 Dec 2026 redesign: evidence demoted to its own fifth section, and the
+  // EXIT PROTOCOL identity (field-console eyebrow, shared tagline) removed.
+  assert.deepEqual([...home.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]), ["find", "size-exit", "stress", "risk", "evidence"]);
+  for (const label of ["SEVEN EXIT SIZES", "actually sell", "FIND", "SIZE THE EXIT", "STRESS", "RISK", "EVIDENCE", "Jupiter"]) assert.ok(home.includes(label), label);
+  for (const gone of ["FIELD CONSOLE", "KNOW YOUR EXIT", "INSPECT TOKEN"]) assert.ok(!home.includes(gone), `${gone} must not return`);
   // Guard the integration points: replacing Home with a Phase-1 skin must fail this check.
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   for (const component of ["InspectionDossier", "ExitQuotes", "AssessmentPanel"]) assert.match(page, new RegExp(`<${component}[^>]*report=\\{report\\}`));

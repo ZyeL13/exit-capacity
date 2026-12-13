@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { inspection } from "./fixtures";
 import type { InspectionReport } from "../lib/types";
 
-type Rendered = { home: string; estimate: string; stress: string; risk: string };
+type Rendered = { home: string; estimate: string; stress: string; risk: string; ladder: string; strip: string };
 function render(report: InspectionReport): Rendered {
   const result = spawnSync(process.execPath, ["--import", "tsx", "tests/render-followup.tsx"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)), input: JSON.stringify(report), encoding: "utf8", timeout: 20_000
@@ -37,6 +37,18 @@ test("EXIT CAPACITY: risk panel shows score, classification, factors and method"
   const { risk } = rendered;
   assert.ok(risk.includes("<strong>38</strong>"));
   for (const text of ["MODERATE", "EXIT RISK PROFILE", "Deterministic heuristic", "How this score is calculated", "Weights: pool liquidity 20", "does not change the status above", "Pool liquidity", "Execution cost"]) assert.ok(risk.includes(text), text);
+});
+
+test("EXIT CAPACITY: exit ladder shows seven sizes with capacity marker and beyond-capacity tags", () => {
+  const { ladder, strip } = rendered;
+  assert.equal((ladder.match(/class="ladder-row/g) ?? []).length, 7);
+  for (const size of ["$100", "$250", "$500", "$1,000", "$2,500", "$5,000", "$10,000"]) assert.ok(ladder.includes(size), size);
+  // Fixture capacity is $1,182: $1,000 is the boundary rung, larger sizes are beyond.
+  assert.equal((ladder.match(/class="capacity-badge"/g) ?? []).length, 1);
+  assert.equal((ladder.match(/BEYOND CAPACITY/g) ?? []).length, 3);
+  assert.equal((ladder.match(/aria-pressed="true"/g) ?? []).length, 1);
+  for (const text of ["EXIT LADDER", "Jupiter quote (live)", "Model estimate (proxy)", "not executable depth", "Quoting…"]) assert.ok(ladder.includes(text), text);
+  for (const text of ["PRIMARY POOL RESERVE · BOTH SIDES", "not executable depth"]) assert.ok(strip.includes(text), text);
 });
 
 test("EXIT CAPACITY: home is rebranded, search flow and new panels are wired", () => {

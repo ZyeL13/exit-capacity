@@ -1,20 +1,28 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Activity, AlertTriangle, ArrowUpRight, Crosshair, ScanSearch, ShieldCheck, Terminal } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, LoaderCircle } from "lucide-react";
 import { money, short } from "@/lib/presentation";
 import { validMint } from "@/lib/input";
 import { EXTRA_SIZES } from "@/lib/exit-math";
 import type { ExitQuote, InspectionReport, SearchCandidate } from "@/lib/types";
-import { AssessmentPanel, CapacityPanel, Empty, EstimateVsQuoteTable, ExitQuotes, InspectionDossier, RiskProfilePanel, StressPanel } from "./report-evidence";
+import { AssessmentPanel, CapacityPanel, Empty, EstimateVsQuoteTable, ExitLadder, ExitQuotes, InspectionDossier, RiskProfilePanel, StressPanel, TokenStrip } from "./report-evidence";
 import { MintPresets } from "./mint-presets";
 
 const steps = [
   { id: "find", label: "FIND" },
   { id: "size-exit", label: "SIZE THE EXIT" },
   { id: "stress", label: "STRESS" },
-  { id: "risk", label: "RISK" }
+  { id: "risk", label: "RISK" },
+  { id: "evidence", label: "EVIDENCE" }
 ];
+
+/** Decorative size motif: bar length is the tested size on a log scale, never market data. */
+const heroRungs = [
+  { label: "$100", width: 18 }, { label: "$250", width: 32 }, { label: "$500", width: 44 },
+  { label: "$1,000", width: 56 }, { label: "$2,500", width: 70 }, { label: "$5,000", width: 83 },
+  { label: "$10,000", width: 100 }
+] as const;
 
 async function api<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
@@ -81,7 +89,7 @@ export default function Home() {
           setExtraQuotes({ ...collected });
         } catch {
           if (cancelled) return;
-          // That size stays model-only in the comparison table; never invent a quote.
+          // That size stays model-only in the ladder; never invent a quote.
         }
       }
       if (!cancelled) setExtraProgress(null);
@@ -91,25 +99,43 @@ export default function Home() {
 
   return <main className="shell">
     <header className="topbar">
-      <a className="brand" href="#find"><div className="brand-mark"><Crosshair size={20}/></div><div><div className="brand-name">EXIT CAPACITY</div><div className="brand-sub">EXIT SIZING TERMINAL / SOLANA</div></div></a>
-      <div className="top-status">READ ONLY <span>/</span> POINT-IN-TIME</div>
+      <a className="brand" href="#find" aria-label="EXIT CAPACITY home">
+        <span className="brand-mark"><BrandMark/></span>
+        <span><span className="brand-name">EXIT <em>CAPACITY</em></span><span className="brand-sub" style={{ display: "block" }}>SOLANA EXIT SIZING</span></span>
+      </a>
+      <div className="top-status"><span className="live-dot" aria-hidden="true"/>READ-ONLY · QUOTE ONLY · NO EXECUTION</div>
     </header>
+
     <section className="hero">
-      <div className="eyebrow"><Terminal size={14}/> FIELD CONSOLE BUILD 0.1.0</div>
-      <h1>KNOW YOUR EXIT<br/><em>BEFORE YOU ENTER.</em></h1>
-      <p className="hero-copy">Find a token. Size the exit. Stress the liquidity. Read the risk.<br/>One inspection, seven exit sizes, no execution — the decision stays yours.</p>
+      <div>
+        <div className="eyebrow">SEVEN EXIT SIZES · LIVE JUPITER QUOTES · COINGECKO DATA</div>
+        <h1>How much can you<br/><em>actually sell?</em></h1>
+        <p className="hero-copy">Buying is easy. <strong>Exiting is the trade.</strong> EXIT CAPACITY prices seven hypothetical exits — $100 to $10,000 — with live Jupiter quotes beside a reserve-curve model, stress-tests them against thinner liquidity, and scores the exit risk. Read-only: nothing is executed, the decision stays yours.</p>
+        <div className="hero-points">
+          <span><b>7</b> EXIT SIZES</span>
+          <span><b>LIVE</b> QUOTES, NOT ESTIMATES</span>
+          <span><b>STRESS</b> BEFORE YOU ENTER</span>
+          <span><b>0–100</b> RISK PROFILE</span>
+        </div>
+      </div>
+      <div className="hero-ladder" aria-hidden="true">
+        <div className="hero-ladder-title"><span>EXIT LADDER</span><span>SIZE →</span></div>
+        {heroRungs.map(rung => <div className="hero-rung" key={rung.label}><span>{rung.label}</span><i style={{ width: `${rung.width}%` }}/></div>)}
+        <p className="hero-ladder-note">The seven exit sizes tested on every token. Bar length is size on a log scale — a motif, not market data.</p>
+      </div>
     </section>
+
     <nav className="flow-nav" aria-label="Trader flow">{steps.map((step, i) => <a key={step.id} href={`#${step.id}`}><span>0{i + 1}</span>{step.label}</a>)}</nav>
 
-    <section id="find" className="investigation-section">
-      <Step number="01" title="FIND" detail="PICK THE TOKEN" icon={<ScanSearch size={17}/>}/>
-      <div className="inspect-panel">
+    <section id="find" className="flow-section">
+      <SectionHead index="01" title="FIND" detail="PICK THE TOKEN"/>
+      <div className="card">
         <form onSubmit={event => { event.preventDefault(); void submitSearch(); }}>
           <label htmlFor="mint">SOLANA TOKEN MINT, NAME, OR SYMBOL</label>
-          <div className="input-row"><input id="mint" value={address} onChange={event => setAddress(event.target.value)} placeholder="Paste a mint address, or search a name / symbol…" spellCheck={false} maxLength={100} required/><button disabled={loading || searching}>{loading ? "INSPECTING…" : searching ? "SEARCHING…" : "INSPECT TOKEN"}<ArrowUpRight size={15}/></button></div>
+          <div className="input-row"><input id="mint" value={address} onChange={event => setAddress(event.target.value)} placeholder="Paste a mint address, or search a name / symbol…" spellCheck={false} maxLength={100} required/><button disabled={loading || searching}>{loading ? "SIZING…" : searching ? "SEARCHING…" : "SIZE MY EXIT"}<ArrowUpRight size={16}/></button></div>
         </form>
         <div className="input-foot"><span>POOLS · HOLDERS · AUTHORITY · MARKET CONDITION</span><MintPresets onSelect={setAddress}/></div>
-        {error && <p className="error-line" role="alert"><AlertTriangle size={14}/>{error}</p>}
+        {error && <p className="error-line" role="alert"><AlertTriangle size={15}/>{error}</p>}
         {candidates && <div className="search-results" role="listbox" aria-label="Matching tokens">
           <p className="source-note">Several tokens match — pick one. Nothing is inspected until you choose.</p>
           {candidates.map(candidate => <button type="button" key={candidate.mint} className="candidate-row" role="option" aria-selected={false} onClick={() => void inspect(candidate.mint)}>
@@ -118,41 +144,65 @@ export default function Home() {
             <span>{candidate.poolCount} pool{candidate.poolCount === 1 ? "" : "s"} · top pool {short(candidate.topPoolAddress)} · {money(candidate.reserveUsd)} reserve · {money(candidate.priceUsd)} spot</span>
           </button>)}
         </div>}
-        {loading && <div className="loading-panel" role="status"><Activity size={16}/><span>GATHERING EVIDENCE AND QUOTES · UP TO 9 SECONDS</span></div>}
+        {loading && <div className="loading-panel" role="status"><LoaderCircle size={16}/><span>PRICING SEVEN EXITS · UP TO 9 SECONDS</span></div>}
       </div>
-      {report && <InspectionDossier key={report.inspectedAt} report={report}/>}
+      {report && <TokenStrip key={report.inspectedAt} report={report}/>}
     </section>
 
-    <section id="size-exit" className="investigation-section">
-      <Step number="02" title="SIZE THE EXIT" detail="WHAT DOES EACH SIZE COST?" icon={<ArrowUpRight size={17}/>}/>
-      <p className="section-intro">Seven hypothetical exits. Live Jupiter quotes into USDC, sized from CoinGecko spot, beside model estimates from the reserve curve — and the largest size that still fits the cost caps.</p>
+    <section id="size-exit" className="flow-section">
+      <SectionHead index="02" title="SIZE THE EXIT" detail="WHAT DOES EACH SIZE COST?"/>
+      <p className="section-intro">Seven hypothetical exits on one ladder. Live Jupiter quotes into USDC, sized from CoinGecko spot, beside model estimates from the reserve curve — and the largest size that still fits the cost caps.</p>
       {report ? <>
-        <ExitQuotes report={report}/>
+        <ExitLadder report={report} extraQuotes={extraQuotes} selectedSize={selectedSize} onSelectSize={setSelectedSize}/>
         {extraProgress && <p className="progress-line" role="status">{extraProgress}</p>}
-        <h3 className="sub-heading">ESTIMATE VS QUOTE</h3>
-        <EstimateVsQuoteTable report={report} extraQuotes={extraQuotes} selectedSize={selectedSize} onSelectSize={setSelectedSize}/>
         <CapacityPanel report={report}/>
+        <h3 className="sub-heading">CORE QUOTES · $100 / $1,000 / $10,000</h3>
+        <ExitQuotes report={report}/>
+        <h3 className="sub-heading">ESTIMATE VS QUOTE · FULL TABLE</h3>
+        <EstimateVsQuoteTable report={report} extraQuotes={extraQuotes} selectedSize={selectedSize} onSelectSize={setSelectedSize}/>
       </> : <Empty text="Inspect a mint to request $100–$10,000 exit quotes, model estimates, and stress scenarios."/>}
     </section>
 
-    <section id="stress" className="investigation-section">
-      <Step number="03" title="STRESS" detail="WHAT IF LIQUIDITY THINS?" icon={<Activity size={17}/>}/>
+    <section id="stress" className="flow-section">
+      <SectionHead index="03" title="STRESS" detail="WHAT IF LIQUIDITY THINS?"/>
       <p className="section-intro">The same exit under thinner liquidity. Stressed numbers are a labelled reserve-curve proxy, never quotes and never market events; the live Jupiter quote stays the unstressed baseline.</p>
-      {report ? <StressPanel report={report} selectedSize={selectedSize}/> : <Empty text="Stress scenarios appear with the inspection. Pick an exit size above to stress it."/>}
+      {report ? <div className="card"><StressPanel report={report} selectedSize={selectedSize}/></div>
+        : <Empty text="Stress scenarios appear with the inspection. Pick an exit size above to stress it."/>}
     </section>
 
-    <section id="risk" className="investigation-section">
-      <Step number="04" title="RISK" detail="READ THE PROFILE" icon={<ShieldCheck size={17}/>}/>
+    <section id="risk" className="flow-section">
+      <SectionHead index="04" title="RISK" detail="READ THE PROFILE"/>
       {report ? <>
         <AssessmentPanel report={report}/>
         <RiskProfilePanel report={report}/>
       </> : <Empty text="A status appears with its reasons after inspection. The risk profile is a documented heuristic, shown beside the status."/>}
     </section>
 
-    <footer><div>EXIT CAPACITY · READ-ONLY, POINT-IN-TIME<br/>Data by CoinGecko · quotes by Jupiter</div><div>10 request units / minute / IP · inspect 1, search 1, quote 1<br/>Rate limit, cold-request guard &amp; mint cache are per instance; resets and extra instances weaken them. Nothing is stored between inspections.</div></footer>
+    <section id="evidence" className="flow-section">
+      <SectionHead index="05" title="EVIDENCE" detail="POOLS · HOLDERS · AUTHORITY"/>
+      <p className="section-intro">Supporting evidence behind the sizing: pool reserves, holders, mint/freeze authority, and provider notes. Context for the exit test above — reserve is never presented as executable depth.</p>
+      {report ? <InspectionDossier key={report.inspectedAt} report={report}/>
+        : <Empty text="Pool, holder, and authority evidence appears here after an inspection."/>}
+    </section>
+
+    <footer>
+      <div><strong>EXIT CAPACITY</strong> · READ-ONLY, POINT-IN-TIME<br/>Data by CoinGecko · quotes by Jupiter</div>
+      <div>10 request units / minute / IP · inspect 1, search 1, quote 1<br/>Rate limit, cold-request guard &amp; mint cache are per instance; resets and extra instances weaken them. Nothing is stored between inspections.</div>
+    </footer>
   </main>;
 }
 
-function Step({ number, title, detail, icon }: { number: string; title: string; detail: string; icon: React.ReactNode }) {
-  return <div className="step-heading"><div><span className="step-number">{number}</span>{icon}<h2>{title}</h2></div><span>{detail}</span></div>;
+function SectionHead({ index, title, detail }: { index: string; title: string; detail: string }) {
+  return <div className="section-head"><span className="section-index">{index}</span><h2>{title}</h2><span className="section-detail">{detail}</span></div>;
+}
+
+/** Ladder steps with an exit arrow — the product in one mark. */
+function BrandMark() {
+  return <svg width="25" height="25" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="2.5" y="15" width="4" height="6.5" rx="1.2" fill="#8b9cf9"/>
+    <rect x="8.5" y="11.5" width="4" height="10" rx="1.2" fill="#2dd4ee" opacity="0.55"/>
+    <rect x="14.5" y="8" width="4" height="13.5" rx="1.2" fill="#2dd4ee"/>
+    <path d="M13.5 6.5 20 2.8" stroke="#e9effc" strokeWidth="2" strokeLinecap="round"/>
+    <path d="M15.6 2.6H20v4.4" stroke="#e9effc" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
 }
