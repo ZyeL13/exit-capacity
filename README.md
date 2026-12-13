@@ -6,7 +6,7 @@ Know your exit before you enter. A read-only exit-sizing terminal for Solana tok
 
 This repository is seeded from **EXIT PROTOCOL**, the AI Agents track entry built 8–9 Dec 2026 and submitted 9 Dec 2026. The seed (base client, Jupiter quote client, deterministic assessment, retro terminal UI) is prior work and is not claimed as new here.
 
-This entry relies on the Long Tail new-feature clause: *"An existing project may enter only with a new, clearly separate feature built from 1 Dec, which the README must describe."* The new feature — built from 10 Dec 2026 — is exactly what `docs/NEW-FEATURE-SINCE-1-DEC.md` lists: the isolated exit calculation engine, seven exit sizes with estimate-vs-quote comparison, the liquidity stress test, the 0–100 exit risk profile, name/symbol search, and this rebrand. The submission decision is pending an organizer check.
+This entry relies on the Long Tail new-feature clause: *"An existing project may enter only with a new, clearly separate feature built from 1 Dec, which the README must describe."* The new feature — built from 10 Dec 2026 — is exactly what `docs/NEW-FEATURE-SINCE-1-DEC.md` lists: the isolated exit calculation engine, seven exit sizes with estimate-vs-quote comparison, the liquidity stress test, the 0–100 exit risk profile, name/symbol search, and this rebrand. The delta is documented in `docs/NEW-FEATURE-SINCE-1-DEC.md` and disclosed in the submission description.
 
 ## Trader flow
 
@@ -21,7 +21,11 @@ The overview pins the primary pool first, followed by up to five other pools; it
 
 ## Demo video and screenshots
 
-Pending retakes for EXIT CAPACITY. The seed README's demo video, shot list, and screenshots described EXIT PROTOCOL observations from 9 Dec 2026 and do not exist in this repository; they are not linked here until re-recorded against this app.
+Recorded against the live app on 13 Dec 2026 (~17:30 WIB). Figures below are that recording-time observation; live figures drift, so re-inspect for current numbers. The demo walks FIND → SIZE THE EXIT (seven sizes, estimate vs quote) → STRESS (reserve −25%) → RISK for BLESS, then contrasts POPCAT in the same market-cap tier: BLESS ($24,044,979.2 market cap, $4,622.02 primary reserve) quoted 739.2712 USDC for a $1,000 exit (26.0729% below spot) and 1,941.2271 USDC at $10,000 (80.5877% below spot), risk profile 52/100, ELEVATED ATTENTION; POPCAT ($23,874,625.92 market cap, $1,948,170.52 primary reserve) quoted 9,964.0269 USDC at $10,000 (0.3597% below spot), risk profile 26/100, OBSERVE. Captions in the video are written from the recorded frames. Quotes are indicative at their timestamps and are not guaranteed execution; stressed numbers are a labelled proxy, never quotes.
+
+- [Demo video (2:05, MP4)](docs/exit-capacity-demo.mp4)
+- [Landing](docs/screenshots/01-landing.png) · [BLESS dossier (FIND)](docs/screenshots/02-bless-find.png) · [BLESS seven exit sizes](docs/screenshots/03-bless-size-exit.png) · [BLESS stress, reserve −25%](docs/screenshots/04-bless-stress-reserve-25.png) · [BLESS risk profile](docs/screenshots/05-bless-risk.png) · [POPCAT seven exit sizes](docs/screenshots/06-popcat-size-exit.png)
+- Mobile 390px: [landing](docs/screenshots/07-mobile-390-landing.png) · [BLESS size the exit](docs/screenshots/08-mobile-390-bless-size.png)
 
 ## Market-cap test categories
 
